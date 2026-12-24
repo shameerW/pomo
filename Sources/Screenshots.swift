@@ -244,7 +244,7 @@ private struct MacBook: View {
         ZStack(alignment: .topLeading) {
             LinearGradient(colors: [Color(red: 0.13, green: 0.10, blue: 0.22), Color(red: 0.32, green: 0.16, blue: 0.20), Color(red: 0.72, green: 0.38, blue: 0.24)], startPoint: .topLeading, endPoint: .bottomTrailing)
             RadialGradient(colors: [Color(red: 1, green: 0.72, blue: 0.4).opacity(0.42), .clear], center: UnitPoint(x: 0.86, y: 0.72), startRadius: 10, endRadius: 620)
-            StudyPage(words: 400, path: 0.62, blink: 0, calm: true).scaleEffect(0.86, anchor: .topLeading).offset(x: 110, y: 112)
+            StudyPage(words: 400, path: 0.62, blink: 0, calm: true).scaleEffect(0.95, anchor: .topLeading).offset(x: 205, y: 84)
             HStack(spacing: 22) {
                 Text("Notes").fontWeight(.bold); Text("File"); Text("Edit"); Text("View"); Text("Window"); Text("Help")
                 Spacer()
@@ -289,7 +289,7 @@ private struct StudyPage: View {
                     let mp = Path(ellipseIn: CGRect(x: moon.x - 46, y: moon.y - 46, width: 92, height: 92))
                     ctx.fill(mp, with: .color(ink.opacity(0.14 * m))); ctx.stroke(mp, with: .color(ink.opacity(0.25 + 0.65 * m)), lineWidth: 4)
                     ctx.draw(Text("Moon").font(.system(size: 26, design: .serif).italic()).foregroundStyle(ink.opacity(0.4 + 0.5 * m)), at: moon)
-                }.frame(width: 1180, height: 748)
+                }.frame(width: 1180, height: 748).clipped()
             }.frame(width: 1180, height: 748, alignment: .topLeading)
         }
         .frame(width: 1180, height: 810, alignment: .top).background(Color(red: 0.975, green: 0.955, blue: 0.915))
