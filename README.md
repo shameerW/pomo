@@ -76,11 +76,8 @@ No accounts, no analytics. Your history stays on your Mac. Music and talks come 
 <br>
 
 <div align="center">
-<sub>
-
 The voice in the film is President John F. Kennedy at Rice University, 12 September 1962 (NASA, public domain).<br>
 The Pomodoro Technique® is a registered trademark of Francesco Cirillo; Pomo is not affiliated with him.<br>
 [MIT License](LICENSE)
 
-</sub>
 </div>
