@@ -6,8 +6,6 @@
 
 *Twenty-five minutes. One thing that matters.*
 
-A brass hourglass on your Mac whose sand is your Pomodoro timer.
-
 </div>
 
 https://github.com/user-attachments/assets/46d76969-c805-48f1-a878-a3674842d472
