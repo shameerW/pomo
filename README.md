@@ -18,7 +18,7 @@ A brass hourglass on your Mac whose sand is your Pomodoro timer.
 
 ## The film
 
-Fifty-one seconds, best with sound.
+Fifty-one seconds. It starts muted, so click the speaker: it is made to be heard.
 
 https://github.com/user-attachments/assets/46d76969-c805-48f1-a878-a3674842d472
 
