@@ -35,8 +35,12 @@ struct Settings: Codable, Equatable {
     var autoStartFocus = true
     var quotesOn = true
     var miniTimerOn = true
+    var deskStyle: DeskStyle = .real
+    var theme: Theme = .cream
     var musicOn = true
     var breakTalksOn = true
+    /// A different music track every focus block (off = keep playing the same long set across blocks).
+    var newTrackEachBlock = true
     var plantOn = true
     var quoteOnWidget = true
     var showInDock = true
@@ -46,6 +50,8 @@ struct Settings: Codable, Equatable {
     var sandColor: SandColor = .golden
     var decor: Decor { Decor(frame: frameMaterial, table: tableMaterial, sand: sandColor) }
     var showPlayer = true
+    /// Do Not Disturb during focus blocks. Off until asked for, because it needs two shortcuts (see Quiet).
+    var quietOn = false
     var summaryOn = true
     var summaryHour = 18
     var summaryMinute = 30
@@ -64,8 +70,11 @@ struct Settings: Codable, Equatable {
         autoStartFocus = try c.decodeIfPresent(Bool.self, forKey: .autoStartFocus) ?? d.autoStartFocus
         quotesOn = try c.decodeIfPresent(Bool.self, forKey: .quotesOn) ?? d.quotesOn
         miniTimerOn = try c.decodeIfPresent(Bool.self, forKey: .miniTimerOn) ?? d.miniTimerOn
+        theme = (try? c.decodeIfPresent(Theme.self, forKey: .theme)) ?? d.theme
+        deskStyle = (try? c.decodeIfPresent(DeskStyle.self, forKey: .deskStyle)) ?? d.deskStyle
         musicOn = try c.decodeIfPresent(Bool.self, forKey: .musicOn) ?? d.musicOn
         breakTalksOn = try c.decodeIfPresent(Bool.self, forKey: .breakTalksOn) ?? d.breakTalksOn
+        newTrackEachBlock = try c.decodeIfPresent(Bool.self, forKey: .newTrackEachBlock) ?? d.newTrackEachBlock
         plantOn = try c.decodeIfPresent(Bool.self, forKey: .plantOn) ?? d.plantOn
         quoteOnWidget = try c.decodeIfPresent(Bool.self, forKey: .quoteOnWidget) ?? d.quoteOnWidget
         showInDock = try c.decodeIfPresent(Bool.self, forKey: .showInDock) ?? d.showInDock
@@ -74,6 +83,7 @@ struct Settings: Codable, Equatable {
         tableMaterial = (try? c.decodeIfPresent(TableMaterial.self, forKey: .tableMaterial)) ?? d.tableMaterial
         sandColor = (try? c.decodeIfPresent(SandColor.self, forKey: .sandColor)) ?? d.sandColor
         showPlayer = try c.decodeIfPresent(Bool.self, forKey: .showPlayer) ?? d.showPlayer
+        quietOn = try c.decodeIfPresent(Bool.self, forKey: .quietOn) ?? d.quietOn
         summaryOn = try c.decodeIfPresent(Bool.self, forKey: .summaryOn) ?? d.summaryOn
         summaryHour = try c.decodeIfPresent(Int.self, forKey: .summaryHour) ?? d.summaryHour
         summaryMinute = try c.decodeIfPresent(Int.self, forKey: .summaryMinute) ?? d.summaryMinute
@@ -95,20 +105,30 @@ final class Engine {
     private(set) var phaseLength: TimeInterval?
     /// What the last natural phase end changed, so "+N min" right after it can step back into that phase.
     private var justFinished: Finished?
+    /// A finished block that "+N min" reopened, until it ends again.
+    private var steppedBack: Session?
     private struct Finished { let phase: Phase; let completedInCycle: Int; let intention: String; let length: TimeInterval; let logged: UUID?; let at: Date }
     private(set) var completedInCycle = 0
     private(set) var now = Date()
     private(set) var quote: Quote
     private(set) var history: [Session] = []
     var intention = ""
-    /// Desk bonsai: lifetime focus blocks (growth) and break discipline (health, 0…1).
+    /// Desk bonsai: lifetime focus blocks (growth) and health (0…1). Health drains while the Mac is
+    /// awake with no block running, down to a bare winter tree. It never loses a block and never dies:
+    /// it sleeps, and the next finished focus block wakes it.
     private(set) var plantBlocks = 0
     private(set) var plantHealth = 0.85
+    private var lastDecayAt = Date()
+    private var careTimer: Timer?
+    /// Awake idle hours that take health from full to zero, then idle seconds per block lost.
+    private static let hoursToWilt = 8.0
     var settings: Settings {
         didSet {
             guard settings != oldValue else { return }
             saveSettings()
             if settings.showPlayer != oldValue.showPlayer { Music.shared.updateHost(); Music.talks.updateHost() }
+            if settings.theme != oldValue.theme { settings.theme.apply() }
+            syncQuiet()
         }
     }
     var notificationsAllowed = true
@@ -127,6 +147,16 @@ final class Engine {
         // First run with the plant: seed its growth from the history we already have.
         plantBlocks = defaults.object(forKey: "plant.blocks") as? Int ?? history.count
         plantHealth = defaults.object(forKey: "plant.health") as? Double ?? 0.85
+        // Trees used to shrink and die. Once, give back every block the saved history can still prove.
+        if !Screenshots.isActive && !defaults.bool(forKey: "plant.neverDies") {
+            if defaults.bool(forKey: "plant.dead") { plantHealth = 0.85 }
+            plantBlocks = max(plantBlocks, history.count)
+            defaults.set(true, forKey: "plant.neverDies")
+            defaults.set(plantBlocks, forKey: "plant.blocks")
+            defaults.set(plantHealth, forKey: "plant.health")
+            defaults.removeObject(forKey: "plant.dead")
+            defaults.removeObject(forKey: "plant.neglect")
+        }
         if !Screenshots.isActive && defaults.object(forKey: "plant.blocks") == nil {
             defaults.set(plantBlocks, forKey: "plant.blocks")
             defaults.set(plantHealth, forKey: "plant.health")
@@ -141,10 +171,26 @@ final class Engine {
             startTicker()
             playAudio()
         }
+        // A paused timer stays paused where it was.
+        else if !Screenshots.isActive, let left = defaults.object(forKey: "pausedRemaining") as? Double, left > 0 {
+            pausedRemaining = left
+            intention = defaults.string(forKey: "intention") ?? ""
+            if let len = defaults.object(forKey: "phaseLength") as? Double { phaseLength = len }
+        }
         NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.didWakeNotification, object: nil, queue: .main
-        ) { _ in MainActor.assumeIsolated { Engine.shared.tick() } }
+        ) { _ in MainActor.assumeIsolated { Engine.shared.lastDecayAt = Date(); Engine.shared.tick() } }
+        startCareTimer()
+        syncQuiet()
         writeState()
+    }
+
+    // MARK: quiet mode
+
+    /// Quiet only while a focus block is running. It lifts 3 s early so Pomo's own "block done" banner gets through.
+    private func syncQuiet() {
+        guard !Screenshots.isActive else { return }
+        Quiet.shared.want(settings.quietOn && isRunning && phase == .focus && remaining > 3)
     }
 
     // MARK: derived
@@ -248,7 +294,10 @@ final class Engine {
             cancelNotification()
             Music.stopAll()
             stopTicker()
-            if let id = f.logged { history.removeAll { $0.id == id }; plantBlocks -= 1 }   // re-logged with the extra time when it ends
+            if let id = f.logged, let done = history.first(where: { $0.id == id }) {
+                steppedBack = done                       // re-logged with the extra time when it ends; the tree keeps its block
+                history.removeAll { $0.id == id }
+            }
             if f.phase != .focus { tendPlant(-0.15) }   // undo the break's nourishment; it's counted again when it ends
             phase = f.phase
             completedInCycle = f.completedInCycle
@@ -308,11 +357,17 @@ final class Engine {
         pausedRemaining = nil
         phaseLength = nil
         justFinished = nil
+        keepSteppedBack()
         phase = .focus
         completedInCycle = 0
         intention = ""
         quote = settings.quotesOn ? bag.next("focus") : quote
         persist()
+    }
+
+    /// Extra minutes on a finished block were skipped: the block itself was still finished, so it stays counted.
+    private func keepSteppedBack() {
+        if let s = steppedBack { history.append(s); steppedBack = nil }
     }
 
     // MARK: clock
@@ -323,7 +378,10 @@ final class Engine {
             // The OS already delivered the (silent) scheduled notification; sound is played in advance().
             advance(logCompleted: true)
         }
+        // The last half minute of a block grows quiet, so the gong lands in silence. More time brings the music back.
+        if isRunning, phase == .focus { Music.shared.windDown(remaining <= 30 ? remaining : nil) }
         maybeSendDailySummary()
+        syncQuiet()
         writeState()
     }
 
@@ -350,15 +408,20 @@ final class Engine {
             let session = Session(end: Date(), minutes: Int((length / 60).rounded()), intention: intention)
             logged = session.id
             history.append(session)
-            plantBlocks += 1
+            if steppedBack == nil { plantBlocks += 1 }
+            steppedBack = nil
+            if plantHealth < 0.6 { plantHealth = 0.6 }   // a finished block wakes a sleeping tree
+            tendPlant(0.05)
             let cutoff = Date().addingTimeInterval(-60 * 86400)
             history.removeAll { $0.end < cutoff }
         }
+        if finished == .focus { keepSteppedBack() }
         if finished != .focus && logCompleted { tendPlant(0.15) }   // a full break nourishes it
         justFinished = logCompleted
             ? Finished(phase: finished, completedInCycle: before.cycle, intention: before.intention, length: before.length, logged: logged, at: Date())
             : nil
         Music.talks.forget()   // every break gets a fresh talk
+        if finished == .focus && settings.newTrackEachBlock { Music.shared.forget() }   // and every focus block fresh music
         if finished == .focus {
             completedInCycle += 1
             phase = completedInCycle % max(1, settings.longEvery) == 0 ? .longBreak : .shortBreak
@@ -394,6 +457,25 @@ final class Engine {
         ticker = nil
         if let a = activity { ProcessInfo.processInfo.endActivity(a); activity = nil }
         now = Date()
+    }
+
+    /// The plant lives on laptop time: while the Mac is awake and nothing is running it slowly loses
+    /// its leaves, as in winter, and then waits. Sleep and shutdown don't count — the tick's wall-clock
+    /// delta is capped, so time with the lid closed (or the app quit) never reaches the plant.
+    private func startCareTimer() {
+        let t = Timer(timeInterval: 60, repeats: true) { _ in MainActor.assumeIsolated { Engine.shared.decayTick() } }
+        t.tolerance = 5
+        RunLoop.main.add(t, forMode: .common)
+        careTimer = t
+    }
+
+    private func decayTick() {
+        let nowDate = Date()
+        let dt = min(nowDate.timeIntervalSince(lastDecayAt), 180)
+        lastDecayAt = nowDate
+        guard !Screenshots.isActive, !isRunning, plantHealth > 0, dt > 0 else { return }
+        tendPlant(-dt / (Self.hoursToWilt * 3600))
+        persistPlant()
     }
 
     // MARK: notifications
@@ -465,13 +547,20 @@ final class Engine {
         plantHealth = min(1, max(0, plantHealth + delta))
     }
 
-    private func persist() {
+    private func persistPlant() {
         guard !Screenshots.isActive else { return }
         defaults.set(plantBlocks, forKey: "plant.blocks")
         defaults.set(plantHealth, forKey: "plant.health")
+    }
+
+    private func persist() {
+        guard !Screenshots.isActive else { return }
+        persistPlant()
+        syncQuiet()
         defaults.set(phase.rawValue, forKey: "phase")
         defaults.set(completedInCycle, forKey: "completedInCycle")
         defaults.set(isRunning ? endDate : nil, forKey: "endDate")
+        defaults.set(isRunning ? nil : pausedRemaining, forKey: "pausedRemaining")
         defaults.set(phaseLength, forKey: "phaseLength")
         defaults.set(intention, forKey: "intention")
         if let data = try? JSONEncoder().encode(history) { defaults.set(data, forKey: "history") }
@@ -497,6 +586,8 @@ final class Engine {
         today=\(today.count)
         minutes=\(todayMinutes)
         music=\(audio.isPlaying ? "▶ " : "")\(line(audio.current?.title ?? audio.status))
+        moods=\(line(Music.shared.moods.map(\.name).joined(separator: " · ")))
+        mood=\(line(Music.shared.mood))
         """
         try? state.write(to: Paths.support.appendingPathComponent("state"), atomically: true, encoding: .utf8)
     }
@@ -559,12 +650,19 @@ final class Engine {
         case "hide": settings.miniTimerOn = false
         case "show": settings.miniTimerOn = true
         case "widget": toggleWidget()
+        case "minimal":
+            settings.deskStyle = items.first(where: { $0.name == "value" })?.value.map { $0 == "off" ? .real : .line } ?? (settings.deskStyle == .line ? .real : .line)
+            settings.miniTimerOn = true
         case "video":
             switch items.first(where: { $0.name == "value" })?.value {
             case "on": settings.showPlayer = true
             case "off": settings.showPlayer = false
             default: settings.showPlayer.toggle()
             }
+        // The CLI edits music.json / talks.json itself; these only re-read or export the files (no input taken).
+        case "moods-reload": Music.shared.reloadMoods(); Music.talks.reloadMoods()
+        case "moods-export":
+            (items.first(where: { $0.name == "list" })?.value == "talks" ? Music.talks : Music.shared).exportMoods()
         case "size":
             if let v = items.first(where: { $0.name == "value" })?.value, let pct = Double(v) {
                 settings.widgetScale = min(max(pct / 100, MiniTimerView.sizeRange.lowerBound), MiniTimerView.sizeRange.upperBound)

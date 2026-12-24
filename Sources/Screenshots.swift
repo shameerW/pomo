@@ -12,14 +12,14 @@ enum Screenshots {
         try? FileManager.default.createDirectory(atPath: dir + "/frames", withIntermediateDirectories: true)
 
         let engine = Engine.shared
-        engine.demo(phase: .focus, progress: 0.42, running: true, intention: "Draft the system design doc", today: 5)
+        engine.demo(phase: .focus, progress: 0.42, running: true, intention: "how to reach the Moon", today: 5)
         Music.shared.demo(Track(id: "demo", title: "Raag Yaman · bansuri", minutes: 43),
                           raga: Raga(name: "Yaman", time: "evening", mood: "serene, devotional"))
 
         // Style sheet: a few material combinations side by side.
         let combos: [(FrameMaterial, TableMaterial, SandColor, String)] = [
             (.brass, .walnut, .golden, "Brass · Walnut"), (.silver, .slate, .white, "Silver · Slate"),
-            (.oak, .mahogany, .golden, "Oak · Mahogany"), (.ebony, .marble, .obsidian, "Ebony · Marble"),
+            (.cream, .cream, .golden, "Cream · Cream"), (.ebony, .marble, .obsidian, "Ebony · Marble"),
         ]
         let sheet = HStack(spacing: 6) {
             ForEach(combos, id: \.3) { f, t, sand, label in
@@ -33,7 +33,7 @@ enum Screenshots {
         save(sheet, to: "\(dir)/styles.png", scale: 2, background: true)
 
         // Main window.
-        engine.demo(phase: .focus, progress: 0.42, running: true, intention: "Draft the system design doc", today: 5)
+        engine.demo(phase: .focus, progress: 0.42, running: true, intention: "how to reach the Moon", today: 5)
         let window = PopoverView().environment(engine)
             .background(RoundedRectangle(cornerRadius: 14).fill(Color(nsColor: .windowBackgroundColor)))
             .clipShape(RoundedRectangle(cornerRadius: 14))
@@ -42,8 +42,52 @@ enum Screenshots {
             save(window.environment(\.colorScheme, scheme), to: "\(dir)/\(name).png", scale: 2)
         }
 
+        engine.demo(phase: .shortBreak, progress: 0.3, running: true, intention: "", today: 6)
+        save(window.environment(\.colorScheme, .light), to: "\(dir)/window-rest.png", scale: 2)
+        engine.demo(phase: .focus, progress: 0.42, running: true, intention: "", today: 5)
+        save(PopoverView(showSettings: true).environment(engine).clipShape(RoundedRectangle(cornerRadius: 14)).padding(1).environment(\.colorScheme, .light),
+             to: "\(dir)/settings.png", scale: 2)
+        for p in SettingsPanel.Page.allCases {
+            save(PopoverView(showSettings: true, page: p).environment(engine).clipShape(RoundedRectangle(cornerRadius: 14)).padding(1).environment(\.colorScheme, .light),
+                 to: "\(dir)/settings-\(p.rawValue.lowercased()).png", scale: 2)
+        }
+
+        // Rest: the tea cools while the sand runs.
+        engine.demo(phase: .shortBreak, progress: 0.3, running: true, intention: "", today: 6)
+        let rest = HStack(alignment: .center, spacing: 90) {
+            Shot(phase: .shortBreak, progress: 0.3, clock: "3:30", time: 2.1, showQuote: false, plant: (34, 0.95))
+                .scaleEffect(1.55).frame(width: 300, height: 380).shadow(color: .black.opacity(0.45), radius: 24, y: 14)
+            PopoverView().environment(engine)
+                .clipShape(RoundedRectangle(cornerRadius: 16)).environment(\.colorScheme, .light).compositingGroup()
+                .shadow(color: .black.opacity(0.4), radius: 30, y: 18)
+        }
+        .padding(44).frame(width: 860)
+        .background(LinearGradient(colors: [Color(red: 0.05, green: 0.13, blue: 0.16), Color(red: 0.12, green: 0.30, blue: 0.29), Color(red: 0.42, green: 0.50, blue: 0.38)], startPoint: .topLeading, endPoint: .bottomTrailing))
+        save(rest, to: "\(dir)/rest.png", scale: 2)
+
+        // Minimal mode: focus, rest, and the last minute.
+        var lines: [NSImage] = []
+        for (phase, p) in [(Phase.focus, 0.2), (.shortBreak, 0.3), (.focus, 0.97)] {
+            engine.demo(phase: phase, progress: p, running: true, intention: "", today: 5)
+            let r = ImageRenderer(content: LineTimer(onOpen: {}).environment(engine)); r.scale = 6
+            if let i = r.nsImage { lines.append(i) }
+        }
+        save(HStack(spacing: 150) { ForEach(lines.indices, id: \.self) { Image(nsImage: lines[$0]).resizable().aspectRatio(contentMode: .fit).frame(height: 176) } }.frame(width: 860, height: 230),
+             to: "\(dir)/minimal.png", scale: 2, background: true)
+
+        // The bonsai from first sprout to blossom.
+        let stages = HStack(alignment: .bottom, spacing: 34) {
+            ForEach([1, 6, 16, 40, 90], id: \.self) { n in
+                VStack(spacing: 10) {
+                    DeskPlant(blocks: n, health: 0.95, scale: 2.1)
+                    Text("\(PlantStage.of(n).name)").font(.system(size: 15, design: .serif).italic()).foregroundStyle(.white.opacity(0.85))
+                }
+            }
+        }.padding(24)
+        save(stages, to: "\(dir)/plant-stages.png", scale: 2, background: true)
+
         // Hero: the ornament and the window on a desktop-like backdrop.
-        engine.demo(phase: .focus, progress: 0.42, running: true, intention: "Draft the system design doc", today: 5)
+        engine.demo(phase: .focus, progress: 0.42, running: true, intention: "how to reach the Moon", today: 5)
         let hero = HStack(alignment: .center, spacing: 90) {
             Shot(phase: .focus, progress: 0.42, clock: "14:30", showQuote: false, plant: (34, 0.95))
                 .scaleEffect(1.55)
@@ -53,7 +97,8 @@ enum Screenshots {
                 .background(RoundedRectangle(cornerRadius: 16).fill(Color(nsColor: .windowBackgroundColor)))
                 .clipShape(RoundedRectangle(cornerRadius: 16))
                 .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(.white.opacity(0.12), lineWidth: 1))
-                .environment(\.colorScheme, .dark)
+                .environment(\.colorScheme, .light)
+                .compositingGroup()
                 .shadow(color: .black.opacity(0.5), radius: 30, y: 18)
         }
         .padding(.horizontal, 140).padding(.vertical, 36)
@@ -95,7 +140,7 @@ enum Screenshots {
 
     @MainActor private static func save(_ view: some View, to path: String, scale: CGFloat, background: Bool = false) {
         let content = background
-            ? AnyView(view.padding(18).background(LinearGradient(colors: [Color(red: 0.11, green: 0.12, blue: 0.19), Color(red: 0.05, green: 0.06, blue: 0.10)],
+            ? AnyView(view.padding(18).background(LinearGradient(colors: [Color(red: 0.27, green: 0.15, blue: 0.14), Color(red: 0.13, green: 0.08, blue: 0.09)],
                                                                  startPoint: .top, endPoint: .bottom)))
             : AnyView(view)
         let r = ImageRenderer(content: content)
@@ -138,13 +183,17 @@ private struct Shot: View {
                         .padding(.leading, MiniTimerView.plantInset(s))
                         .offset(y: 4 * s)
                 }
+                if phase != .focus && angle == 0 {
+                    DeskTea(left: 1 - progress, frozen: time, scale: s)
+                        .frame(maxWidth: .infinity, alignment: .trailing).padding(.trailing, 7 * s).offset(y: 3 * s)
+                }
             }
             .frame(width: MiniTimerView.tableWidth(s))
             .zIndex(1)
             Plinth(width: MiniTimerView.tableWidth(s), glassWidth: MiniTimerView.glass(s).width, scale: s) {
                 HStack(spacing: 5 * s) {
                     BrassKnob(symbol: phase == .focus ? "music.note" : "megaphone.fill", size: 22 * s) {}
-                    BrassPlate(text: clock, scale: s)
+                    BrassPlate(text: clock, caption: phase == .focus ? "FOCUS" : "REST", scale: s)
                     BrassKnob(symbol: "pause.fill", ring: phase.tint, size: 22 * s) {}
                     BrassKnob(symbol: "goforward.5", size: 22 * s) {}
                 }

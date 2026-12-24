@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The desk bonsai: grows with every completed focus block, droops and yellows when breaks get skipped.
+/// The desk bonsai: grows with every completed focus block, goes bare when neglected and sleeps until the next one.
 /// Pure function of (blocks, health): it only redraws when one of them changes.
 enum PlantStage: Int, CaseIterable {
     case sprout, sapling, young, bonsai, flowering
@@ -33,6 +33,8 @@ enum Plant {
     }
 
     static func tooltip(blocks: Int, health: Double) -> String {
+        guard blocks > 0 else { return "Empty pot · finish a focus block and something will sprout" }
+        if health < 0.08 { return "\(PlantStage.of(blocks).name), asleep · it keeps every block and wakes with the next one" }
         let stage = PlantStage.of(blocks)
         var parts = [stage.name]
         if let next = PlantStage(rawValue: stage.rawValue + 1) {
@@ -42,7 +44,7 @@ enum Plant {
             parts.append("\(blocks) blocks")
         }
         parts.append("health \(Int((health * 100).rounded()))%")
-        let hint = health < 0.6 ? "\nTake your breaks to bring it back." : ""
+        let hint = health < 0.6 ? "\nIt loses its leaves while the Mac sits idle. Finish a block to bring them back." : ""
         return parts.joined(separator: " · ") + hint
     }
 }
@@ -68,8 +70,14 @@ struct DeskPlant: View {
     static func size(_ s: CGFloat) -> CGSize { CGSize(width: 46 * s, height: 84 * s) }
 
     var body: some View {
-        Canvas { ctx, size in draw(&ctx, size) }
-            .frame(width: Self.size(scale).width, height: Self.size(scale).height)
+        // The crown of a grown tree is wider than its pot, so the canvas is larger than the space the plant takes up.
+        let size = Self.size(scale), room = 16 * scale
+        Canvas { ctx, _ in
+            ctx.translateBy(x: room, y: room)
+            draw(&ctx, size)
+        }
+            .frame(width: size.width + 2 * room, height: size.height + 2 * room)
+            .padding(-room)
             .accessibilityLabel(Plant.tooltip(blocks: blocks, health: health))
     }
 
@@ -120,6 +128,9 @@ struct DeskPlant: View {
                      with: .color(mix((0.30, 0.45, 0.20), (0.50, 0.45, 0.25), sick).opacity(0.9)))
         }
         let ground = potTop - 1.6 * s
+
+        // Nothing planted (yet, or anymore): just the empty pot and its soil.
+        if blocks <= 0 { return }
 
         let leafA = (0.20, 0.47, 0.18), leafB = (0.42, 0.66, 0.26)          // healthy dark / light
         let sickA = (0.55, 0.45, 0.16), sickB = (0.83, 0.72, 0.30)          // yellowing
@@ -174,24 +185,14 @@ struct DeskPlant: View {
             return CGPoint(x: a * p0.x + b * c1.x + c * c2.x + d * p3.x, y: a * p0.y + b * c1.y + c * c2.y + d * p3.y)
         }
         let bark = Color(red: 0.36, green: 0.25, blue: 0.17), barkLight = Color(red: 0.55, green: 0.42, blue: 0.30)
-        // Tapered trunk drawn as stacked segments.
-        let steps = 24
-        for i in 0..<steps {
-            let u0 = CGFloat(i) / CGFloat(steps), u1 = CGFloat(i + 1) / CGFloat(steps)
-            var seg = Path(); seg.move(to: trunk(u0)); seg.addLine(to: trunk(u1))
-            let w = thick * (1 - 0.72 * u0) + 0.6 * s
-            ctx.stroke(seg, with: .color(bark), style: StrokeStyle(lineWidth: w, lineCap: .round))
-            ctx.stroke(seg.offsetBy(dx: -w * 0.18, dy: 0), with: .color(barkLight.opacity(0.55)), style: StrokeStyle(lineWidth: w * 0.3, lineCap: .round))
-        }
-        // Surface roots (nebari) once it's a proper bonsai.
-        if t > 0.5 {
-            for side in [-1.0, 1.0] {
-                var root = Path(); root.move(to: CGPoint(x: cx, y: ground - 1 * s))
-                root.addQuadCurve(to: CGPoint(x: cx + side * thick * 1.4, y: ground + 0.4 * s), control: CGPoint(x: cx + side * thick * 0.5, y: ground - 0.2 * s))
-                ctx.stroke(root, with: .color(bark), style: StrokeStyle(lineWidth: thick * 0.45, lineCap: .round))
-            }
-        }
-
+        // One tapered silhouette, lit from the left, with fine bark lines that follow the bend.
+        let steps = 48
+        func half(_ u: CGFloat) -> CGFloat { (thick * (1 - 0.74 * u) + 0.6 * s) / 2 * (1 + 0.5 * pow(max(0, 1 - u * 7), 2)) }
+        var outline = Path()
+        outline.move(to: CGPoint(x: trunk(0).x - half(0), y: trunk(0).y))
+        for i in 0...steps { let u = CGFloat(i) / CGFloat(steps); outline.addLine(to: CGPoint(x: trunk(u).x - half(u), y: trunk(u).y)) }
+        for i in stride(from: steps, through: 0, by: -1) { let u = CGFloat(i) / CGFloat(steps); outline.addLine(to: CGPoint(x: trunk(u).x + half(u), y: trunk(u).y)) }
+        outline.closeSubpath()
         // Branches: (position on trunk, side, length, rise, growth at which it appears).
         let specs: [(u: CGFloat, side: CGFloat, len: CGFloat, rise: CGFloat, born: Double)] = [
             (0.55, 1, 0.40, 0.10, 0.00), (0.70, -1, 0.36, 0.14, 0.08), (0.40, -1, 0.42, 0.04, 0.30),
@@ -206,47 +207,110 @@ struct DeskPlant: View {
             let end = CGPoint(x: start.x + b.side * len, y: start.y - b.rise * height * grow + droop * grow)
             var br = Path(); br.move(to: start)
             br.addQuadCurve(to: end, control: CGPoint(x: start.x + b.side * len * 0.5, y: start.y + 1.5 * s))
-            ctx.stroke(br, with: .color(bark), style: StrokeStyle(lineWidth: max(0.8 * s, thick * 0.38 * (1 - b.u * 0.5)), lineCap: .round))
+            let bw = max(0.8 * s, thick * 0.46 * (1 - b.u * 0.5))
+            for k in 0..<14 {      // thick at the trunk, a twig at the tip, lit from above
+                let a = CGFloat(k) / 14, piece = br.trimmedPath(from: a, to: min(1, a + 1 / 12)), w = bw * (1 - 0.68 * a)
+                ctx.stroke(piece, with: .color(bark), style: StrokeStyle(lineWidth: w, lineCap: .round))
+                ctx.stroke(piece.offsetBy(dx: 0, dy: -w * 0.24), with: .color(barkLight.opacity(0.6)), style: StrokeStyle(lineWidth: w * 0.3, lineCap: .round))
+            }
             pads.append((end, (3 + 5.5 * t) * s * (0.5 + 0.5 * grow)))
         }
 
-        // Foliage pads: clouds of small leaves; leaf count follows growth so each block adds a few.
-        let leavesPerPad = Int(16 + 40 * t)
-        let thin = sick * 0.45                                      // sick trees lose some leaves
-        for (center, r) in pads {
-            let c = CGPoint(x: center.x, y: center.y + droop * 0.6)
-            // Shaded underside first for depth.
-            let blob = CGRect(x: c.x - r * 0.92, y: c.y - r * 0.42, width: r * 1.84, height: r * 0.88)
-            ctx.fill(Path(ellipseIn: blob.offsetBy(dx: 0, dy: r * 0.12)), with: .color(.black.opacity(0.22)))
-            ctx.fill(Path(ellipseIn: blob), with: .radialGradient(Gradient(colors: [light.opacity(0.95), dark, dark.opacity(0.85)]),
-                                                                center: CGPoint(x: c.x - r * 0.2, y: c.y - r * 0.3), startRadius: 0, endRadius: r * 1.1))
-            for _ in 0..<leavesPerPad {
-                let a = rng.range(0, 2 * .pi), d = sqrt(rng.next())
-                let keep = rng.next()
-                let lx = c.x + CGFloat(cos(a) * d) * r
-                let ly = c.y - r * 0.15 + CGFloat(sin(a) * d) * r * 0.5
-                let shade = rng.next()
-                guard keep > thin else { continue }
-                let lw = (2.2 + rng.range(0, 1.2)) * s
-                var leaf = Path(ellipseIn: CGRect(x: -lw / 2, y: -lw * 0.22, width: lw, height: lw * 0.44))
-                leaf = leaf.applying(CGAffineTransform(rotationAngle: rng.range(-0.6, 0.6) + Double(sick) * 0.9))
-                    .applying(CGAffineTransform(translationX: lx, y: ly))
-                ctx.fill(leaf, with: .color(shade > 0.55 - Double(ly < c.y ? 0.25 : 0) ? light : dark))
+        let barkDeep = mix((0.20, 0.12, 0.07), (0.26, 0.19, 0.13), sick)
+        // The trunk goes over the branches, so they grow out from behind it.
+        // Surface roots (nebari) once it's a proper bonsai: they flare from the trunk and thin out into the soil.
+        if t > 0.5 {
+            for side in [-1.0, 1.0] as [CGFloat] {
+                for (reach, rise) in [(1.0, 0.55), (0.62, 0.95)] as [(CGFloat, CGFloat)] {
+                    let far = CGPoint(x: cx + side * thick * 1.35 * reach, y: ground + 0.7 * s)
+                    var root = Path()
+                    root.move(to: CGPoint(x: cx, y: ground - thick * 0.62 * rise))
+                    root.addQuadCurve(to: far, control: CGPoint(x: cx + side * thick * 0.62, y: ground - thick * 0.12 * rise))
+                    root.addQuadCurve(to: CGPoint(x: cx, y: ground + 0.9 * s), control: CGPoint(x: cx + side * thick * 0.5, y: ground + 1.1 * s))
+                    root.closeSubpath()
+                    ctx.fill(root, with: .linearGradient(Gradient(colors: side < 0 ? [barkLight, bark] : [bark, barkDeep]), startPoint: CGPoint(x: far.x, y: ground - thick * 0.5), endPoint: CGPoint(x: far.x, y: ground + s)))
+                }
             }
         }
 
-        // Blossoms once it flowers: more with every block past 60.
+        ctx.fill(outline, with: .color(bark))
+        ctx.drawLayer { l in
+            l.clip(to: outline)
+            var br = Seeded(state: 41)
+            for k in 0..<9 {
+                let lane = CGFloat(k) / 8 * 2 - 1
+                var line = Path()
+                for i in 0...steps {
+                    let u = CGFloat(i) / CGFloat(steps), x = trunk(u).x + half(u) * (lane + CGFloat(br.range(-0.10, 0.10)))
+                    if i == 0 { line.move(to: CGPoint(x: x, y: trunk(u).y)) } else { line.addLine(to: CGPoint(x: x, y: trunk(u).y)) }
+                }
+                let lit = lane < 0.1
+                l.stroke(line, with: .color(lit ? barkLight.opacity(0.75 - 0.5 * abs(Double(lane) + 0.45)) : .black.opacity(0.18 + 0.32 * Double(lane))), lineWidth: thick * 0.10)
+            }
+        }
+        // Foliage pads: domed clouds, flat underneath. Leaves are tiny and lit by where they sit: dark below, bright on top.
+        let leavesPerPad = Int(110 + 230 * t)
+        let bare = min(1, max(0, (0.32 - h) / 0.30))                 // winter: the last leaves go, the branches stay
+        let thin = sick * 0.45 + (1 - sick * 0.45) * bare
+        let deep = mix((0.07, 0.20, 0.09), (0.30, 0.22, 0.08), sick), glow = mix((0.63, 0.80, 0.36), (0.93, 0.82, 0.42), sick)
+        // The twigs the leaves were hiding: each branch end forks twice, reaching up.
+        if bare > 0 {
+            var tw = Seeded(state: 57)
+            ctx.drawLayer { l in
+                l.opacity = max(0, bare * 2 - 1)      // they show once most of the leaves are gone
+                for (n, pad) in pads.enumerated() {
+                    let (o, r) = pad, lean: Double = n == 0 ? 0 : (o.x < cx ? -0.55 : 0.55)
+                    let count = 3 + Int(tw.range(0, 3.99)), spread = tw.range(0.30, 0.52), pull = tw.range(-0.25, 0.25)
+                    for k in 0..<count {
+                        let a = lean + pull + (Double(k) - Double(count - 1) / 2) * spread + tw.range(-0.22, 0.22), len = Double(r) * tw.range(0.35, 1.1)
+                        let tip = CGPoint(x: o.x + CGFloat(sin(a) * len), y: o.y - CGFloat(cos(a) * len * 0.8))
+                        var twig = Path(); twig.move(to: o); twig.addQuadCurve(to: tip, control: CGPoint(x: o.x + CGFloat(sin(a) * len * 0.6), y: o.y - CGFloat(cos(a) * len * 0.25)))
+                        l.stroke(twig, with: .color(bark), style: StrokeStyle(lineWidth: 0.62 * s, lineCap: .round))
+                        for side in [-1.0, 1.0] where tw.next() < 0.72 {
+                            let b = a + side * tw.range(0.25, 0.75), m = len * tw.range(0.18, 0.5)
+                            var fine = Path(); fine.move(to: tip); fine.addLine(to: CGPoint(x: tip.x + CGFloat(sin(b) * m), y: tip.y - CGFloat(cos(b) * m * 0.85)))
+                            l.stroke(fine, with: .color(barkLight.opacity(0.9)), style: StrokeStyle(lineWidth: 0.36 * s, lineCap: .round))
+                        }
+                    }
+                }
+            }
+        }
+        for (center, r) in pads {
+            let c = CGPoint(x: center.x, y: center.y + droop * 0.6)
+            let lobes: [(x: CGFloat, y: CGFloat, r: CGFloat)] = [(-0.62, 0.02, 0.44), (0.60, 0.04, 0.42), (-0.24, -0.20, 0.52), (0.26, -0.24, 0.50), (0.02, -0.02, 0.60)]
+            for q in lobes {
+                ctx.fill(Path(ellipseIn: CGRect(x: c.x + (q.x - q.r * 0.92) * r, y: c.y + (q.y - q.r * 0.44) * r, width: q.r * 1.84 * r, height: q.r * 0.92 * r)), with: .color(deep.opacity(pow(1 - bare, 2))))
+            }
+            var spots: [(x: Double, y: Double, turn: Double, size: Double)] = []
+            for i in 0..<leavesPerPad {
+                let q = lobes[i % lobes.count], a = rng.range(0, 2 * .pi), d = sqrt(rng.next()), keep = rng.next()
+                let spot = (x: Double(q.x) + cos(a) * d * Double(q.r) * 1.06, y: Double(q.y) + sin(a) * d * Double(q.r) * 0.56, turn: rng.range(-0.9, 0.9), size: rng.range(0.8, 1.35))
+                if keep > thin { spots.append(spot) }
+            }
+            for spot in spots.sorted(by: { $0.y > $1.y }) {         // lower leaves first, the crown on top of them
+                let lift = min(1, max(0, 0.5 - spot.y * 1.25 - spot.x * 0.22 + (spot.size - 1.05) * 0.5))
+                let lw = spot.size * s
+                var leaf = Path()
+                leaf.move(to: CGPoint(x: -lw / 2, y: 0)); leaf.addQuadCurve(to: CGPoint(x: lw / 2, y: 0), control: CGPoint(x: 0, y: -lw * 0.52)); leaf.addQuadCurve(to: CGPoint(x: -lw / 2, y: 0), control: CGPoint(x: 0, y: lw * 0.52))
+                leaf = leaf.applying(CGAffineTransform(rotationAngle: spot.turn + sick * 0.9)).applying(CGAffineTransform(translationX: c.x + CGFloat(spot.x) * r, y: c.y + CGFloat(spot.y) * r))
+                ctx.fill(leaf, with: .color(lift < 0.22 ? deep : lift < 0.48 ? dark : lift < 0.80 ? light : glow))
+            }
+        }
+
+        // Blossoms once it flowers: more with every block past 60. Five petals, each facing its own way.
         if blocks >= PlantStage.flowering.threshold, h > 0.35 {
-            let n = min(24, 6 + (blocks - PlantStage.flowering.threshold) / 2)
+            let n = min(48, 26 + (blocks - PlantStage.flowering.threshold) / 2)
             var fr = Seeded(state: 31)
             for i in 0..<n {
                 let (c, r) = pads[i % pads.count]
-                let a = fr.range(0, 2 * .pi), d = sqrt(fr.next())
-                let p = CGPoint(x: c.x + CGFloat(cos(a) * d) * r * 0.9, y: c.y - r * 0.25 + CGFloat(sin(a) * d) * r * 0.42 + droop * 0.6)
-                let fr2 = 1.5 * s
-                ctx.fill(Path(ellipseIn: CGRect(x: p.x - fr2, y: p.y - fr2, width: fr2 * 2, height: fr2 * 2)),
-                         with: .color(Color(red: 0.98, green: 0.74, blue: 0.82)))
-                ctx.fill(Path(ellipseIn: CGRect(x: p.x - 0.5 * s, y: p.y - 0.5 * s, width: s, height: s)), with: .color(Color(red: 0.95, green: 0.85, blue: 0.4)))
+                let a = fr.range(0, 2 * .pi), d = sqrt(fr.next()), turn = fr.range(0, 1.2), size = fr.range(0.95, 1.4) * s
+                let p = CGPoint(x: c.x + CGFloat(cos(a) * d) * r * 0.92, y: c.y - r * 0.20 + CGFloat(sin(a) * d) * r * 0.42 + droop * 0.6)
+                for k in 0..<5 {
+                    let w = turn + Double(k) * 2 * .pi / 5, o = CGPoint(x: p.x + CGFloat(cos(w)) * size * 0.78, y: p.y + CGFloat(sin(w)) * size * 0.66)
+                    let petal = Path(ellipseIn: CGRect(x: o.x - size * 0.60, y: o.y - size * 0.52, width: size * 1.20, height: size * 1.04))
+                    ctx.fill(petal, with: .radialGradient(Gradient(colors: [Color(red: 0.93, green: 0.50, blue: 0.63), Color(red: 1.0, green: 0.86, blue: 0.90)]), center: p, startRadius: 0, endRadius: size * 1.35))
+                }
+                ctx.fill(Path(ellipseIn: CGRect(x: p.x - size * 0.24, y: p.y - size * 0.24, width: size * 0.48, height: size * 0.48)), with: .color(Color(red: 0.98, green: 0.82, blue: 0.36)))
             }
         }
     }

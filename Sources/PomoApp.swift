@@ -24,10 +24,10 @@ struct MenuBarLabel: View {
     var body: some View {
         // Logo always visible; countdown appears next to it once a phase is under way.
         if engine.isIdle && engine.phase == .focus {
-            Image(nsImage: Logo.menuBar(progress: 0, flowing: false))
+            Image(nsImage: Logo.menuBar(progress: 0))
         } else {
             HStack(spacing: 4) {
-                Image(nsImage: Logo.menuBar(progress: engine.progress, flowing: engine.isRunning))
+                Image(nsImage: Logo.menuBar(progress: engine.progress))
                 Text(engine.isRunning ? engine.clock : "\(engine.clock) ⏸").monospacedDigit()
             }
         }
@@ -68,10 +68,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         guard !miniAnimating else { return }
         if want {
             if mini == nil {
-                mini = MiniTimerPanel(content: MiniTimerView(onOpen: { [weak self] in self?.showWindow() },
+                mini = MiniTimerPanel(content: DeskTimer(onOpen: { [weak self] in self?.showWindow() },
                                                              onResize: { [weak self] in self?.mini?.fitContent() }).environment(e))
             }
             guard let m = mini, !m.isVisible else { return }
+            m.fitContent()      // its style or size may have changed while it was hidden
             m.clampToScreen()
             let home = m.frame
             m.alphaValue = 0
@@ -135,6 +136,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         let asLoginItem = event?.eventID == kAEOpenApplication
             && event?.paramDescriptor(forKeyword: keyAEPropData)?.enumCodeValue == keyAELaunchedAsLogInItem
         MainActor.assumeIsolated { updateDock() }
+        MainActor.assumeIsolated { Engine.shared.settings.theme.apply() }
         if !asLoginItem { MainActor.assumeIsolated { showWindow() } }
         MainActor.assumeIsolated { Engine.shared.onBreakStart = { [weak self] in self?.showWindow() } }
         HotKey.register { MainActor.assumeIsolated { Engine.shared.toggleWidget() } }
@@ -157,6 +159,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             self, andSelector: #selector(handleURL(_:reply:)),
             forEventClass: AEEventClass(kInternetEventClass), andEventID: AEEventID(kAEGetURL)
         )
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        MainActor.assumeIsolated { Quiet.shared.finish() }
     }
 
     @objc func handleURL(_ event: NSAppleEventDescriptor, reply: NSAppleEventDescriptor) {

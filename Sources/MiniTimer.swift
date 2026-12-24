@@ -33,6 +33,10 @@ struct MiniTimerView: View {
                     .contentShape(Rectangle())
                     .onTapGesture { tapGlass() }
                     .help(glassHelp)
+                    .contextMenu {
+                        Button("Minimal: only the line") { engine.settings.deskStyle = .line }
+                        Button("Hide (⌃⌥P)") { engine.toggleWidget() }
+                    }
                 if engine.settings.plantOn {
                     DeskPlant(blocks: engine.plantBlocks, health: engine.plantHealth, scale: s)
                         .help(Plant.tooltip(blocks: engine.plantBlocks, health: engine.plantHealth))
@@ -40,14 +44,23 @@ struct MiniTimerView: View {
                         .padding(.leading, Self.plantInset(s))
                         .offset(y: 4 * s)
                 }
+                if engine.phase != .focus {
+                    DeskTea(left: engine.remaining / max(1, engine.length), steaming: engine.isRunning, scale: s)
+                        .frame(maxWidth: .infinity, alignment: .trailing)
+                        .padding(.trailing, 7 * s)
+                        .offset(y: 3 * s)
+                        .transition(.opacity)
+                }
             }
+            .animation(.easeInOut(duration: 0.9), value: engine.phase)
             .frame(width: Self.tableWidth(s))
             .zIndex(1)
             Plinth(width: Self.tableWidth(s), glassWidth: Self.glass(s).width, scale: s) {
                 HStack(spacing: 5 * s) {
                     BrassKnob(symbol: audioSymbol, dimmed: !engine.audioOn, size: 22 * s) { engine.toggleMusic() }
                         .help(audioHelp)
-                    BrassPlate(text: engine.clock, scale: s)
+                        .contextMenu { SoundMenu() }
+                    BrassPlate(text: engine.clock, caption: engine.phase == .focus ? "FOCUS" : "REST", scale: s)
                         .onTapGesture { onOpen() }
                         .help("Open Pomo")
                     BrassKnob(symbol: engine.isRunning ? "pause.fill" : "play.fill",
@@ -85,7 +98,7 @@ struct MiniTimerView: View {
             .opacity(hovering ? 1 : 0)
         }
         .overlay(alignment: .bottomTrailing) {
-            // Resize grip: drag to scale the whole ornament (also in Settings). A native handle, because the
+            // Resize grip: drag to scale the whole ornament. A native handle, because the
             // panel is "movable by background" and would otherwise start a window drag instead.
             ZStack {
                 Image(systemName: "arrow.up.left.and.arrow.down.right")
@@ -155,17 +168,17 @@ struct MiniTimerView: View {
 // MARK: - Materials
 
 enum FrameMaterial: String, CaseIterable, Codable {
-    case brass, silver, oak, walnut, ebony, mahogany
+    case brass, silver, cream, oak, walnut, ebony, mahogany
     var label: String { rawValue.capitalized }
-    var metal: Metal? { self == .brass ? .brass : self == .silver ? .silver : nil }
+    var metal: Metal? { self == .brass ? .brass : self == .silver ? .silver : self == .cream ? .cream : nil }
     var texture: String { rawValue }
 }
 
 enum TableMaterial: String, CaseIterable, Codable {
-    case walnut, oak, ebony, mahogany, slate, marble
+    case walnut, cream, oak, ebony, mahogany, slate, marble
     var label: String { rawValue.capitalized }
     var texture: String { rawValue }
-    var isLight: Bool { self == .oak || self == .marble }
+    var isLight: Bool { self == .oak || self == .marble || self == .cream }
 }
 
 enum SandColor: String, CaseIterable, Codable {
@@ -173,7 +186,7 @@ enum SandColor: String, CaseIterable, Codable {
     var label: String { rawValue.capitalized }
     var colors: (light: Color, mid: Color, dark: Color) {
         switch self {
-        case .golden: (Color(red: 0.96, green: 0.88, blue: 0.70), Color(red: 0.89, green: 0.77, blue: 0.56), Color(red: 0.72, green: 0.58, blue: 0.38))
+        case .golden: (Color(red: 0.98, green: 0.89, blue: 0.68), Color(red: 0.92, green: 0.77, blue: 0.51), Color(red: 0.73, green: 0.55, blue: 0.32))
         case .white: (Color(white: 0.99), Color(red: 0.92, green: 0.91, blue: 0.88), Color(red: 0.74, green: 0.73, blue: 0.70))
         case .rose: (Color(red: 0.98, green: 0.84, blue: 0.82), Color(red: 0.91, green: 0.67, blue: 0.66), Color(red: 0.72, green: 0.47, blue: 0.47))
         case .obsidian: (Color(white: 0.42), Color(white: 0.22), Color(white: 0.08))
@@ -207,6 +220,11 @@ struct Metal: Equatable {
                               mid: Color(red: 0.74, green: 0.76, blue: 0.80), bright: Color(red: 0.98, green: 0.99, blue: 1.0),
                               ink: Color(red: 0.14, green: 0.15, blue: 0.17))
 
+    /// Cream lacquer: the same turning, painted, so the edges stay soft.
+    static let cream = Metal(shadow: Color(red: 0.62, green: 0.54, blue: 0.43), dark: Color(red: 0.80, green: 0.73, blue: 0.62),
+                             mid: Color(red: 0.945, green: 0.905, blue: 0.825), bright: Color(red: 1.0, green: 0.985, blue: 0.945),
+                             ink: Color(red: 0.24, green: 0.15, blue: 0.05))
+
     /// Polished-cylinder look: dark edges, a sharp highlight left of centre, a softer reflection on the right.
     func cylinder(from x0: CGFloat, to x1: CGFloat) -> GraphicsContext.Shading {
         .linearGradient(Gradient(stops: [
@@ -233,7 +251,8 @@ enum Texture {
     static func fill(_ ctx: inout GraphicsContext, _ path: Path, texture: String, region: CGRect, shade: Double = 0) {
         ctx.drawLayer { g in
             g.clip(to: path)
-            if let img = images[texture] { g.draw(Image(nsImage: img).resizable(), in: region) }
+            if texture == "cream" { g.fill(path, with: .color(Color(red: 0.95, green: 0.91, blue: 0.83))) }      // paint has no grain
+            else if let img = images[texture] { g.draw(Image(nsImage: img).resizable(), in: region) }
             else { g.fill(path, with: .color(Color(red: 0.45, green: 0.28, blue: 0.14))) }
             if shade > 0 { g.fill(path, with: .color(.black.opacity(shade))) }
             if shade < 0 { g.fill(path, with: .color(.white.opacity(-shade))) }
@@ -241,12 +260,53 @@ enum Texture {
     }
 }
 
-/// Seeded grain positions so the sand texture is stable frame to frame.
-private let sandGrains: [(x: Double, y: Double, r: Double, light: Bool)] = {
+/// Fine sand grain: dark and bright specks laid over the shaded sand, so it reads as thousands of grains, not dots.
+private let sandGrain: Image = {
+    let w = 640, h = 1160
     var s: UInt64 = 0x9E3779B97F4A7C15
-    func rnd() -> Double { s = s &* 6364136223846793005 &+ 1442695040888963407; return Double(s >> 11) / Double(1 << 53) }
-    return (0..<520).map { _ in (rnd(), rnd(), 0.35 + rnd() * 0.45, rnd() > 0.55) }
+    var px = [UInt8](repeating: 0, count: w * h * 4)      // premultiplied: black or white specks with alpha
+    for i in 0..<w * h {
+        s = s &* 6364136223846793005 &+ 1442695040888963407
+        let r = Int(s >> 40 & 0xFF), rare = Int(s >> 52 & 0xFF)
+        let v = (r - 128) * 26 / 100 + (rare < 9 ? -70 : rare > 246 ? 95 : 0)
+        let a = UInt8(min(255, abs(v))), c = v > 0 ? a : 0
+        px[i * 4] = c; px[i * 4 + 1] = c; px[i * 4 + 2] = c; px[i * 4 + 3] = a
+    }
+    let ctx = CGContext(data: &px, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
+                        space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+    return Image(decorative: ctx!.makeImage()!, scale: 1)
 }()
+
+/// Blown-glass profile and the sand volumes inside it. Distances run 0 (neck) … 1 (end of a bulb),
+/// radii are fractions of half the glass width. Equal time drains equal volume.
+private enum Bulb {
+    static let knots: [(Double, Double)] = [(0, 0.05), (0.05, 0.062), (0.13, 0.17), (0.26, 0.45), (0.40, 0.735), (0.54, 0.925), (0.66, 1.0), (0.78, 0.985), (0.88, 0.87), (0.95, 0.68), (1, 0.50)]
+    static let n = 300
+    static let table: [Double] = (0...n).map { i in
+        let u = Double(i) / Double(n)
+        let k = min(knots.count - 2, max(0, knots.lastIndex { $0.0 <= u } ?? 0))
+        let p1 = knots[k], p2 = knots[k + 1], p0 = knots[max(0, k - 1)], p3 = knots[min(knots.count - 1, k + 2)]
+        let h = p2.0 - p1.0, t = (u - p1.0) / h
+        let m1 = k == 0 ? 0 : (p2.1 - p0.1) / (p2.0 - p0.0) * h, m2 = (p3.1 - p1.1) / (p3.0 - p1.0) * h
+        return (2*t*t*t - 3*t*t + 1) * p1.1 + (t*t*t - 2*t*t + t) * m1 + (3*t*t - 2*t*t*t) * p2.1 + (t*t*t - t*t) * m2
+    }
+    static func radius(_ u: Double) -> Double {
+        let x = min(max(u, 0), 1) * Double(n), i = min(n - 1, Int(x))
+        return table[i] + (table[i + 1] - table[i]) * (x - Double(i))
+    }
+
+    static let slope = 2.9     // heap radius gained per unit of depth: about 32°, dry sand's angle of repose
+    static func heap(_ d: Double) -> Double { d <= 0 ? 0 : slope * (d * d + 0.03 * d).squareRoot() }
+    private static let filled: [Double] = table.reduce(into: [0]) { $0.append($0.last! + $1 * $1) }
+    private static let full = filled[Int(0.71 * Double(n))]
+    private static let heaps: [Double] = (0...n).map { a in
+        (a...n).reduce(0) { let r = min(table[$1], heap(Double($1 - a) / Double(n))); return $0 + r * r }
+    }
+    /// Height of the sand surface above the neck in the top bulb.
+    static func level(_ p: Double) -> Double { Double(filled.firstIndex { $0 >= full * (1 - p) } ?? 0) / Double(n) }
+    /// Depth of the heap's tip below the neck in the bottom bulb.
+    static func tip(_ p: Double) -> Double { Double(heaps.lastIndex { $0 >= full * p } ?? 0) / Double(n) }
+}
 
 
 // MARK: - Hourglass
@@ -290,14 +350,16 @@ struct HourglassFrame: View {
         Canvas { ctx, size in
             let g = HG(size)
             if layer == .back {
-                // Rear pillar, seen through the glass: thinner and dimmer.
-                spindle(&ctx, x: g.w / 2, top: g.disc * 0.6, bottom: g.h - g.disc * 0.6, r: g.w * 0.028, alpha: 0.55, g: g)
+                // Rear pillars, seen through the glass: thinner and dimmer, clear of the falling sand.
+                for x in [0.30, 0.70] { spindle(&ctx, x: g.w * x, top: g.disc * 0.6, bottom: g.h - g.disc * 0.6, r: g.w * 0.026, alpha: 0.42, g: g) }
                 return
             }
             spindle(&ctx, x: g.w * 0.075, top: g.disc * 0.6, bottom: g.h - g.disc * 0.6, r: g.w * 0.042, alpha: 1, g: g)
             spindle(&ctx, x: g.w * 0.925, top: g.disc * 0.6, bottom: g.h - g.disc * 0.6, r: g.w * 0.042, alpha: 1, g: g)
             disc(&ctx, y: 0, g: g, seed: 0.1)
             disc(&ctx, y: g.h - g.disc, g: g, seed: 0.6)
+            collar(&ctx, y: g.disc * 0.98, height: g.disc * 0.62, g: g)
+            collar(&ctx, y: g.h - g.disc - g.disc * 0.22, height: g.disc * 0.62, g: g)
         }
     }
 
@@ -343,11 +405,13 @@ struct HourglassFrame: View {
     private func spindle(_ ctx: inout GraphicsContext, x: CGFloat, top: CGFloat, bottom: CGFloat, r: CGFloat, alpha: Double, g: HG) {
         let len = bottom - top
         func radius(_ t: CGFloat) -> CGFloat {
-            let bead = { (c: CGFloat, w: CGFloat) -> CGFloat in exp(-pow((t - c) / w, 2)) }
-            return r * (0.78 + 0.55 * bead(0.06, 0.05) + 0.55 * bead(0.94, 0.05) + 0.45 * bead(0.5, 0.06) + 0.15 * bead(0.28, 0.1) + 0.15 * bead(0.72, 0.1))
+            let bead = { (c: CGFloat, w: CGFloat) -> CGFloat in let d = (t - c) / w; return abs(d) < 1 ? sqrt(1 - d * d) : 0 }
+            let shaft = 0.60 + 0.16 * exp(-pow((abs(t - 0.5) - 0.20) / 0.13, 2))
+            return r * max(shaft, 0.95 * bead(0.5, 0.03), 0.80 * bead(0.445, 0.018), 0.80 * bead(0.555, 0.018),
+                           1.12 * bead(0.055, 0.035), 0.92 * bead(0.112, 0.018), 1.12 * bead(0.945, 0.035), 0.92 * bead(0.888, 0.018))
         }
         var p = Path()
-        let steps = 40
+        let steps = 160
         p.move(to: CGPoint(x: x - radius(0), y: top))
         for i in 0...steps { let t = CGFloat(i) / CGFloat(steps); p.addLine(to: CGPoint(x: x - radius(t), y: top + len * t)) }
         for i in stride(from: steps, through: 0, by: -1) { let t = CGFloat(i) / CGFloat(steps); p.addLine(to: CGPoint(x: x + radius(t), y: top + len * t)) }
@@ -362,7 +426,27 @@ struct HourglassFrame: View {
                 .init(color: .clear, location: 0.6), .init(color: .black.opacity(0.6), location: 1)]),
                 startPoint: CGPoint(x: x - r * 1.4, y: 0), endPoint: CGPoint(x: x + r * 1.4, y: 0)))
         }
+        // Shadow in the creases beside each bead.
+        for t in [0.093, 0.133, 0.425, 0.468, 0.532, 0.575, 0.867, 0.907] as [CGFloat] {
+            var c = Path(); c.move(to: CGPoint(x: x - radius(t), y: top + len * t)); c.addLine(to: CGPoint(x: x + radius(t), y: top + len * t))
+            ctx.stroke(c, with: .color(.black.opacity(0.42)), lineWidth: 0.5)
+        }
         ctx.opacity = 1
+    }
+
+    /// The turned cup that holds each end of the glass.
+    private func collar(_ ctx: inout GraphicsContext, y: CGFloat, height: CGFloat, g: HG) {
+        for (dy, k) in [(CGFloat(0), CGFloat(0.30)), (height * 0.5, 0.265)] {
+            let up = y > g.neckY
+            let rect = CGRect(x: g.w * (0.5 - k), y: up ? y + height * 0.5 - dy : y + dy, width: g.w * k * 2, height: height * 0.56)
+            let p = Path(roundedRect: rect, cornerRadius: height * 0.24)
+            if let metal = decor.frame.metal { ctx.fill(p, with: metal.cylinder(from: rect.minX, to: rect.maxX)) }
+            else {
+                Texture.fill(&ctx, p, texture: decor.frame.texture, region: CGRect(x: -g.w, y: y - 20, width: g.w * 4, height: 60), shade: 0.2)
+                ctx.fill(p, with: .linearGradient(Gradient(colors: [.black.opacity(0.4), .white.opacity(0.15), .black.opacity(0.5)]), startPoint: CGPoint(x: rect.minX, y: 0), endPoint: CGPoint(x: rect.maxX, y: 0)))
+            }
+            ctx.fill(p, with: .linearGradient(Gradient(colors: [.white.opacity(0.22), .clear, .black.opacity(0.42)]), startPoint: CGPoint(x: 0, y: rect.minY), endPoint: CGPoint(x: 0, y: rect.maxY)))
+        }
     }
 }
 
@@ -377,141 +461,146 @@ struct SandLayer: View {
     var body: some View {
         Canvas { ctx, size in
             let g = HG(size)
-            let (sandLight, sandMid, sandDark) = decor.sand.colors
-            let p = min(max(progress, 0), 1)
-            let gr = g.glassRect
-            let w = g.w, neck = g.neckY
             ctx.clip(to: g.glass)
+            let p = min(max(progress, 0), 1)
+            if part == .bodies { bodies(&ctx, g, p) } else if flowing && p > 0.002 && p < 0.998 { stream(&ctx, g, p) }
+        }
+    }
 
-            // Top bulb: level sinks; a funnel crater deepens over the neck while it drains.
-            let topFull = gr.minY + (neck - gr.minY) * 0.16
-            let level = topFull + (neck - topFull) * CGFloat(pow(p, 0.85))
-            var top = Path()
-            if part == .bodies && p < 0.995 {
-                // One smooth funnel bowl: the surface sags towards the neck as sand drains through it.
-                let crater = flowing ? min(9, (neck - level) * 0.45) : 1.5
-                top.move(to: CGPoint(x: gr.minX - 2, y: level))
-                top.addCurve(to: CGPoint(x: gr.maxX + 2, y: level),
-                             control1: CGPoint(x: w / 2 - gr.width * 0.18, y: level + crater * 1.35),
-                             control2: CGPoint(x: w / 2 + gr.width * 0.18, y: level + crater * 1.35))
-                top.addLine(to: CGPoint(x: gr.maxX + 2, y: neck + 1))
-                top.addLine(to: CGPoint(x: gr.minX - 2, y: neck + 1))
-                top.closeSubpath()
-                ctx.fill(top, with: .linearGradient(Gradient(colors: [sandLight, sandMid, sandDark]),
-                                                    startPoint: CGPoint(x: gr.minX, y: level), endPoint: CGPoint(x: gr.maxX, y: neck)))
-                // Surface sheen.
-                var sheen = Path(); sheen.move(to: CGPoint(x: gr.minX + 2, y: level + 0.8)); sheen.addQuadCurve(to: CGPoint(x: w / 2 - 6, y: level + crater), control: CGPoint(x: w / 2 - gr.width * 0.2, y: level + crater * 0.9))
-                ctx.stroke(sheen, with: .color(.white.opacity(0.35)), lineWidth: 0.8)
-            }
+    private func bodies(_ ctx: inout GraphicsContext, _ g: HG, _ p: Double) {
+        let (light, mid, dark) = decor.sand.colors
+        let gr = g.glassRect, half = gr.height / 2, rad = gr.width / 2 - 0.9, cx = gr.midX
+        let round = GraphicsContext.Shading.linearGradient(Gradient(stops: [
+            .init(color: dark, location: 0), .init(color: mid, location: 0.14), .init(color: light, location: 0.34),
+            .init(color: mid, location: 0.62), .init(color: dark, location: 1)]),
+            startPoint: CGPoint(x: gr.minX, y: 0), endPoint: CGPoint(x: gr.maxX, y: 0))
+        let tilt: CGFloat = 0.085      // we look down on the sand very slightly, as on the brass discs
 
-            // Bottom bulb: a cone at the angle of repose, lit from the left.
-            let floor = gr.maxY - 1
-            let pileH = (floor - neck) * 0.86 * CGFloat(pow(p, 0.8))
-            var cone = Path()
-            if part == .bodies && p > 0.005 {
-                let apex = CGPoint(x: w / 2, y: floor - pileH)
-                let spread = gr.width * (0.55 + 0.45 * CGFloat(p))
-                cone.move(to: CGPoint(x: gr.minX - 2, y: floor + 2))
-                cone.addLine(to: CGPoint(x: gr.minX - 2, y: max(apex.y + pileH * 0.55, floor - 3)))
-                cone.addLine(to: CGPoint(x: w / 2 - spread / 2, y: floor - pileH * 0.18))
-                cone.addQuadCurve(to: apex, control: CGPoint(x: w / 2 - 4, y: apex.y - 1))
-                cone.addQuadCurve(to: CGPoint(x: w / 2 + spread / 2, y: floor - pileH * 0.18), control: CGPoint(x: w / 2 + 4, y: apex.y - 1))
-                cone.addLine(to: CGPoint(x: gr.maxX + 2, y: max(apex.y + pileH * 0.55, floor - 3)))
-                cone.addLine(to: CGPoint(x: gr.maxX + 2, y: floor + 2))
-                cone.closeSubpath()
-                ctx.fill(cone, with: .linearGradient(Gradient(colors: [sandLight, sandMid, sandDark]),
-                                                     startPoint: CGPoint(x: w / 2 - spread / 2, y: 0), endPoint: CGPoint(x: w / 2 + spread / 2, y: 0)))
-            }
-
-            // Grain texture inside both sand bodies.
-            for region in [top, cone] where !region.isEmpty {
+        if p < 0.995 {
+            let u = Bulb.level(p), y = g.neckY - half * CGFloat(u), r = max(1, rad * CGFloat(Bulb.radius(u)))
+            let rim = CGRect(x: cx - r, y: y - r * tilt, width: r * 2, height: r * tilt * 2)
+            var body = Path(); body.move(to: CGPoint(x: gr.minX, y: y)); body.addLine(to: CGPoint(x: cx - r, y: y))
+            body.addQuadCurve(to: CGPoint(x: cx + r, y: y), control: CGPoint(x: cx, y: y + r * tilt * 2))
+            body.addLine(to: CGPoint(x: gr.maxX, y: y)); body.addLine(to: CGPoint(x: gr.maxX, y: g.neckY + 1)); body.addLine(to: CGPoint(x: gr.minX, y: g.neckY + 1)); body.closeSubpath()
+            sand(&ctx, body, shading: round, in: gr)
+            ctx.fill(body, with: .linearGradient(Gradient(colors: [.clear, .black.opacity(0.26)]), startPoint: CGPoint(x: 0, y: y), endPoint: CGPoint(x: 0, y: g.neckY)))
+            // The surface: far side catches light, the middle sinks into a crater while it drains.
+            let top = Path(ellipseIn: rim)
+            sand(&ctx, top, shading: .linearGradient(Gradient(colors: [mid, light]), startPoint: CGPoint(x: 0, y: rim.maxY), endPoint: CGPoint(x: 0, y: rim.minY)), in: gr)
+            if flowing && r > 3 {
                 ctx.drawLayer { l in
-                    l.clip(to: region)
-                    for grain in sandGrains {
-                        let pt = CGPoint(x: gr.minX + grain.x * gr.width, y: gr.minY + grain.y * gr.height)
-                        l.fill(Path(ellipseIn: CGRect(x: pt.x, y: pt.y, width: grain.r, height: grain.r)),
-                               with: .color(grain.light ? .white.opacity(0.45) : sandDark.opacity(0.8)))
-                    }
+                    l.clip(to: top); l.addFilter(.blur(radius: r * 0.05))
+                    l.fill(Path(ellipseIn: CGRect(x: cx - r * 0.42, y: y - r * tilt * 0.45, width: r * 0.84, height: r * tilt * 1.2)), with: .color(dark.opacity(0.85)))
+                    l.fill(Path(ellipseIn: CGRect(x: cx - r * 0.18, y: y - r * tilt * 0.15, width: r * 0.36, height: r * tilt * 0.7)), with: .color(.black.opacity(0.30)))
                 }
             }
+        }
 
-            // Stream and falling grains through the neck, with a puff where it lands.
-            if part == .stream && flowing && p > 0.002 && p < 0.998 {
-                let landing = floor - pileH
-                var stream = Path(); stream.move(to: CGPoint(x: w / 2, y: neck - 2)); stream.addLine(to: CGPoint(x: w / 2, y: landing))
-                ctx.stroke(stream, with: .color(sandMid.opacity(0.9)), lineWidth: 0.9)
-                for i in 0..<9 {
-                    let ph = (time * 1.4 + Double(i) / 9).truncatingRemainder(dividingBy: 1)
-                    let y = neck + (landing - neck) * CGFloat(ph * ph)
-                    let x = w / 2 + CGFloat(sin(Double(i) * 12.9898 + time) * 0.9)
-                    ctx.fill(Path(ellipseIn: CGRect(x: x - 0.8, y: y - 0.8, width: 1.6, height: 1.6)), with: .color(sandLight))
-                }
-                for i in 0..<4 {
-                    let ph = (time * 2.3 + Double(i) / 4).truncatingRemainder(dividingBy: 1)
-                    let dx = CGFloat((i % 2 == 0 ? -1 : 1) * (2 + 4 * ph)), dy = CGFloat(-3 * ph * (1 - ph) * 4)
-                    ctx.fill(Path(ellipseIn: CGRect(x: w / 2 + dx - 0.6, y: landing + dy - 0.6, width: 1.2, height: 1.2)),
-                             with: .color(sandLight.opacity(1 - ph)))
-                }
+        if p > 0.003 {
+            let tip = Bulb.tip(p), steps = 120
+            func edge(_ d: Double) -> CGFloat { rad * CGFloat(min(Bulb.radius(d), Bulb.heap(d - tip))) }
+            let ds = (0...steps).map { tip + (1 - tip) * Double($0) / Double(steps) }
+            func pt(_ d: Double, _ side: CGFloat) -> CGPoint { CGPoint(x: cx + side * edge(d), y: g.neckY + half * CGFloat(d)) }
+            var heap = Path(); heap.move(to: pt(tip, -1))
+            for d in ds { heap.addLine(to: pt(d, -1)) }
+            for d in ds.reversed() { heap.addLine(to: pt(d, 1)) }
+            heap.closeSubpath()
+            // Lit slope on the left, shaded slope on the right.
+            sand(&ctx, heap, shading: .linearGradient(Gradient(stops: [.init(color: mid, location: 0), .init(color: light, location: 0.36), .init(color: mid, location: 0.56), .init(color: dark, location: 1)]),
+                                                      startPoint: CGPoint(x: gr.minX, y: 0), endPoint: CGPoint(x: gr.maxX, y: 0)), in: gr)
+            // Below the line where the slope meets the glass, the sand is pressed against the wall.
+            if let wall = ds.first(where: { Bulb.heap($0 - tip) >= Bulb.radius($0) }) {
+                let y = g.neckY + half * CGFloat(wall), r = rad * CGFloat(Bulb.radius(wall))
+                var packed = Path(); packed.move(to: CGPoint(x: gr.minX, y: y)); packed.addLine(to: CGPoint(x: cx - r, y: y))
+                packed.addQuadCurve(to: CGPoint(x: cx + r, y: y), control: CGPoint(x: cx, y: y + r * tilt * 2.6))
+                packed.addLine(to: CGPoint(x: gr.maxX, y: y)); packed.addLine(to: CGPoint(x: gr.maxX, y: gr.maxY)); packed.addLine(to: CGPoint(x: gr.minX, y: gr.maxY)); packed.closeSubpath()
+                sand(&ctx, packed, shading: round, in: gr)
+                ctx.fill(packed, with: .linearGradient(Gradient(colors: [.black.opacity(0.05), .black.opacity(0.30)]), startPoint: CGPoint(x: 0, y: y), endPoint: CGPoint(x: 0, y: gr.maxY)))
             }
+        }
+    }
+
+    private func sand(_ ctx: inout GraphicsContext, _ path: Path, shading: GraphicsContext.Shading, in rect: CGRect) {
+        ctx.fill(path, with: shading)
+        ctx.drawLayer { l in l.clip(to: path); l.draw(sandGrain, in: rect) }
+    }
+
+    /// A thread of sand: solid at the neck, breaking into fine streaks as it speeds up, with grains skipping off the heap.
+    private func stream(_ ctx: inout GraphicsContext, _ g: HG, _ p: Double) {
+        let (light, mid, dark) = decor.sand.colors
+        let gr = g.glassRect, cx = gr.midX, start = g.neckY - 1.5
+        let land = g.neckY + gr.height / 2 * CGFloat(Bulb.tip(p)) + 0.4, fall = land - start
+        guard fall > 1 else { return }
+        var thread = Path()
+        thread.move(to: CGPoint(x: cx - 0.62, y: start)); thread.addLine(to: CGPoint(x: cx + 0.62, y: start))
+        thread.addLine(to: CGPoint(x: cx + 0.34, y: land)); thread.addLine(to: CGPoint(x: cx - 0.34, y: land)); thread.closeSubpath()
+        ctx.fill(thread, with: .linearGradient(Gradient(colors: [mid, light.opacity(0.75)]), startPoint: CGPoint(x: 0, y: start), endPoint: CGPoint(x: 0, y: land)))
+        for i in 0..<34 {
+            let seed = Double(i) * 0.61803398875, lane = (seed * 7.13).truncatingRemainder(dividingBy: 1) - 0.5
+            let ph = (time * 2.1 + seed).truncatingRemainder(dividingBy: 1), y = start + fall * CGFloat(ph * ph)
+            let x = cx + CGFloat(lane) * (1.0 + 0.7 * CGFloat(ph))
+            var s = Path(); s.move(to: CGPoint(x: x, y: y)); s.addLine(to: CGPoint(x: x, y: min(land, y + 0.4 + 1.9 * CGFloat(ph))))
+            ctx.stroke(s, with: .color(i % 3 == 0 ? dark.opacity(0.7) : light), lineWidth: 0.28)
+        }
+        for i in 0..<16 {
+            let seed = Double(i) * 0.7548776662, ph = (time * 1.9 + seed).truncatingRemainder(dividingBy: 1)
+            let reach = 2.0 + 4.5 * (seed * 3.7).truncatingRemainder(dividingBy: 1), side: Double = i % 2 == 0 ? -1 : 1
+            let x = cx + CGFloat(side * reach * ph), y = land + CGFloat(reach * ph * 0.62 - 7 * ph * (1 - ph))
+            ctx.fill(Path(ellipseIn: CGRect(x: x - 0.22, y: y - 0.22, width: 0.44, height: 0.44)), with: .color(light.opacity(1 - ph * ph)))
         }
     }
 }
 
-/// The glass itself: thick-looking edges, a bright specular streak, faint reflections.
+/// Clear blown glass: no outline, only what light does at its edges, plus the window it reflects.
 struct GlassFront: View {
     var body: some View {
         Canvas { ctx, size in
-            let g = HG(size)
-            let glass = g.glass
-            let gr = g.glassRect
-            ctx.fill(glass, with: .linearGradient(Gradient(colors: [.white.opacity(0.10), .white.opacity(0.02), .white.opacity(0.08)]),
-                                                  startPoint: CGPoint(x: gr.minX, y: 0), endPoint: CGPoint(x: gr.maxX, y: 0)))
-            // Edge darkening: glass looks thicker where you see through it at an angle.
+            let g = HG(size), glass = g.glass, gr = g.glassRect
+            let half = gr.height / 2, rad = gr.width / 2, cx = gr.midX
             ctx.drawLayer { l in
                 l.clip(to: glass)
-                l.addFilter(.blur(radius: 2.2))
-                l.stroke(glass, with: .color(.black.opacity(0.28)), lineWidth: 4)
+                l.fill(glass, with: .linearGradient(Gradient(stops: [.init(color: .white.opacity(0.13), location: 0), .init(color: .white.opacity(0.015), location: 0.3), .init(color: .white.opacity(0.015), location: 0.75), .init(color: .white.opacity(0.10), location: 1)]),
+                                                    startPoint: CGPoint(x: gr.minX, y: 0), endPoint: CGPoint(x: gr.maxX, y: 0)))
+                // The wall seen edge-on: dark, then a bright inner line.
+                l.drawLayer { b in b.addFilter(.blur(radius: 1.7)); b.stroke(glass, with: .color(Color(red: 0.07, green: 0.06, blue: 0.06).opacity(0.55)), lineWidth: 4.6) }
+                l.stroke(glass, with: .linearGradient(Gradient(stops: [.init(color: .white.opacity(0.62), location: 0), .init(color: .white.opacity(0.20), location: 0.5), .init(color: .white.opacity(0.42), location: 1)]),
+                                                      startPoint: CGPoint(x: gr.minX, y: gr.minY), endPoint: CGPoint(x: gr.maxX, y: gr.maxY)), lineWidth: 1.5)
             }
-            ctx.stroke(glass, with: .color(.white.opacity(0.75)), lineWidth: 0.9)
-            // Specular streaks.
-            func streak(_ pts: [CGPoint], width: CGFloat, alpha: Double) {
-                var s = Path(); s.move(to: pts[0]); s.addQuadCurve(to: pts[2], control: pts[1])
+            ctx.stroke(glass, with: .color(.black.opacity(0.42)), lineWidth: 0.45)
+
+            // Reflections hug the curve of the bulb: `a`…`b` are positions across it, u runs from neck to end.
+            func patch(_ a: Double, _ b: Double, _ u0: Double, _ u1: Double, top: Bool, _ from: Double, _ to: Double, blur: CGFloat) {
+                func pt(_ k: Double, _ u: Double) -> CGPoint { CGPoint(x: cx + rad * CGFloat(k * Bulb.radius(u)), y: g.neckY + half * CGFloat(top ? -u : u)) }
+                let us = (0...24).map { u0 + (u1 - u0) * Double($0) / 24 }
+                var p = Path(); p.move(to: pt(a, u0)); us.forEach { p.addLine(to: pt(a, $0)) }; us.reversed().forEach { p.addLine(to: pt(b, $0)) }; p.closeSubpath()
                 ctx.drawLayer { l in
-                    l.addFilter(.blur(radius: 0.5))
-                    l.stroke(s, with: .color(.white.opacity(alpha)), style: StrokeStyle(lineWidth: width, lineCap: .round))
+                    l.addFilter(.blur(radius: blur))
+                    l.fill(p, with: .linearGradient(Gradient(colors: [.white.opacity(from), .white.opacity(to)]), startPoint: pt(a, u1), endPoint: pt(b, u0)))
                 }
             }
-            streak([CGPoint(x: gr.minX + gr.width * 0.20, y: gr.minY + 6), CGPoint(x: gr.minX + gr.width * 0.08, y: gr.minY + gr.height * 0.22),
-                    CGPoint(x: gr.minX + gr.width * 0.33, y: g.neckY - gr.height * 0.09)], width: 2.4, alpha: 0.85)
-            streak([CGPoint(x: gr.minX + gr.width * 0.33, y: g.neckY + gr.height * 0.10), CGPoint(x: gr.minX + gr.width * 0.08, y: gr.maxY - gr.height * 0.22),
-                    CGPoint(x: gr.minX + gr.width * 0.20, y: gr.maxY - 7)], width: 1.8, alpha: 0.6)
-            streak([CGPoint(x: gr.maxX - gr.width * 0.16, y: gr.minY + 9), CGPoint(x: gr.maxX - gr.width * 0.07, y: gr.minY + gr.height * 0.2),
-                    CGPoint(x: gr.maxX - gr.width * 0.2, y: gr.minY + gr.height * 0.33)], width: 1.1, alpha: 0.4)
+            patch(-0.80, -0.62, 0.66, 0.90, top: true, 0.85, 0.50, blur: 0.35)     // window, upper pane
+            patch(-0.80, -0.62, 0.36, 0.63, top: true, 0.48, 0.12, blur: 0.35)     // window, lower pane
+            patch(-0.56, -0.49, 0.42, 0.88, top: true, 0.22, 0.05, blur: 0.4)
+            patch(0.83, 0.90, 0.40, 0.88, top: true, 0.42, 0.10, blur: 0.4)
+            patch(-0.82, -0.70, 0.45, 0.86, top: false, 0.20, 0.42, blur: 0.4)
+            patch(0.70, 0.86, 0.50, 0.88, top: false, 0.34, 0.10, blur: 0.8)
+            patch(-0.55, 0.15, 0.03, 0.12, top: true, 0.55, 0.25, blur: 0.3)       // glints on the neck
+            patch(-0.55, 0.05, 0.03, 0.10, top: false, 0.35, 0.20, blur: 0.3)
         }
     }
 }
 
-/// Classic hourglass silhouette: two rounded bulbs meeting at a narrow neck.
+/// Two blown bulbs meeting at a narrow neck.
 struct HourglassShape: Shape {
     func path(in r: CGRect) -> Path {
-        let midX = r.midX, midY = r.midY
-        let neck = r.width * 0.06
-        var p = Path()
-        p.move(to: CGPoint(x: r.minX + r.width * 0.10, y: r.minY))
-        p.addLine(to: CGPoint(x: r.maxX - r.width * 0.10, y: r.minY))
-        p.addCurve(to: CGPoint(x: midX + neck, y: midY),
-                   control1: CGPoint(x: r.maxX + r.width * 0.06, y: r.minY + r.height * 0.28),
-                   control2: CGPoint(x: midX + neck, y: midY - r.height * 0.12))
-        p.addCurve(to: CGPoint(x: r.maxX - r.width * 0.10, y: r.maxY),
-                   control1: CGPoint(x: midX + neck, y: midY + r.height * 0.12),
-                   control2: CGPoint(x: r.maxX + r.width * 0.06, y: r.maxY - r.height * 0.28))
-        p.addLine(to: CGPoint(x: r.minX + r.width * 0.10, y: r.maxY))
-        p.addCurve(to: CGPoint(x: midX - neck, y: midY),
-                   control1: CGPoint(x: r.minX - r.width * 0.06, y: r.maxY - r.height * 0.28),
-                   control2: CGPoint(x: midX - neck, y: midY + r.height * 0.12))
-        p.addCurve(to: CGPoint(x: r.minX + r.width * 0.10, y: r.minY),
-                   control1: CGPoint(x: midX - neck, y: midY - r.height * 0.12),
-                   control2: CGPoint(x: r.minX - r.width * 0.06, y: r.minY + r.height * 0.28))
+        let half = r.height / 2, rad = r.width / 2, steps = 90
+        func pt(_ v: Int, _ side: CGFloat) -> CGPoint {     // v runs -steps (top) … steps (bottom)
+            let u = Double(abs(v)) / Double(steps)
+            return CGPoint(x: r.midX + side * rad * CGFloat(Bulb.radius(u)), y: r.midY + half * CGFloat(v) / CGFloat(steps))
+        }
+        var p = Path(); p.move(to: pt(-steps, -1))
+        for v in -steps...steps { p.addLine(to: pt(v, -1)) }
+        for v in stride(from: steps, through: -steps, by: -1) { p.addLine(to: pt(v, 1)) }
         p.closeSubpath()
         return p
     }
@@ -581,20 +670,26 @@ struct Plinth<Content: View>: View {
     }
 }
 
-/// Engraved brass name plate showing the time.
+/// Engraved brass name plate: the time, and whether this is focus or rest.
 struct BrassPlate: View {
     let text: String
+    var caption = ""
     var scale: CGFloat = 1
     @Environment(\.decor) private var decor
 
     var body: some View {
-        Text(text)
-            .font(.system(size: 16 * scale, weight: .heavy, design: .rounded))
-            .monospacedDigit()
+        VStack(spacing: -1.5 * scale) {
+            Text(text)
+                .font(.system(size: 16 * scale, weight: .heavy, design: .rounded))
+                .monospacedDigit()
+            if !caption.isEmpty {
+                Text(caption).font(.system(size: 7.5 * scale, weight: .heavy, design: .rounded)).tracking(1.6 * scale)
+            }
+        }
             .foregroundStyle(decor.fittings.ink)
             .shadow(color: .white.opacity(0.55), radius: 0, y: 0.8)          // engraved: light catches the lower lip
             .contentTransition(.numericText(countsDown: true))
-            .frame(width: 66 * scale, height: 24 * scale)
+            .frame(width: 66 * scale, height: (caption.isEmpty ? 24 : 31) * scale)
             .background {
                 RoundedRectangle(cornerRadius: 4, style: .continuous)
                     .fill(LinearGradient(colors: [decor.fittings.bright, decor.fittings.mid, decor.fittings.dark], startPoint: .top, endPoint: .bottom))
@@ -687,37 +782,113 @@ struct ResizeGrip: NSViewRepresentable {
 // MARK: - Quote slip
 
 /// A parchment note tucked in front of the plinth. Fixed height (4 lines) so the panel never resizes.
+/// The paper is cut to the quote: a short line gets a small slip, a long one a larger slip. The space it hangs in stays
+/// the same, so the hourglass never moves when the quote changes.
 struct QuoteSlip: View {
     let quote: Quote
     let width: CGFloat
     var scale: CGFloat = 1
 
+    /// The same words always land on the same sheet.
+    private var seed: UInt64 { quote.text.utf8.reduce(1469598103934665603) { ($0 ^ UInt64($1)) &* 1099511628211 } }
+    private let ink = Color(red: 0.19, green: 0.13, blue: 0.10)
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
+        VStack(alignment: .leading, spacing: 3 * scale) {
             Text("“\(quote.text)”")
-                .font(.system(size: 11 * scale, design: .serif).italic())
+                .font(.custom("HoeflerText-Italic", size: 12 * scale))
                 .lineLimit(4)
                 .minimumScaleFactor(0.7)
-            // Just the name on the slip ("Seneca, Letters to Lucilius" → "Seneca"); the window shows the full source.
+            // Just the name on the slip ("Seneca, Letters to Lucilius" → "Seneca").
             Text("— \(quote.author.components(separatedBy: ",").first ?? quote.author)")
-                .font(.system(size: 9 * scale, design: .serif))
+                .font(.custom("HoeflerText-Regular", size: 9.5 * scale))
                 .lineLimit(1)
-                .opacity(0.75)
+                .opacity(0.8)
         }
-        .foregroundStyle(Color(red: 0.25, green: 0.17, blue: 0.08))
-        .padding(.horizontal, 8 * scale).padding(.vertical, 5 * scale)
-        .frame(width: width, height: 76 * scale, alignment: .topLeading)
-        .background {
-            RoundedRectangle(cornerRadius: 2)
-                .fill(LinearGradient(colors: [Color(red: 0.99, green: 0.96, blue: 0.87), Color(red: 0.93, green: 0.87, blue: 0.73)],
-                                     startPoint: .topLeading, endPoint: .bottomTrailing))
-                .overlay(RoundedRectangle(cornerRadius: 2).strokeBorder(Color(red: 0.62, green: 0.50, blue: 0.32).opacity(0.35), lineWidth: 0.6))
-                .shadow(color: .black.opacity(0.45), radius: 3, y: 2)
-        }
+        .foregroundStyle(ink.opacity(0.88))      // ink soaks in, so a little paper shows through
+        .padding(.horizontal, 11 * scale).padding(.vertical, 8 * scale)
+        .background { Paper(seed: seed, scale: scale) }
         .rotationEffect(.degrees(-1.2))
+        .frame(width: width, height: 84 * scale, alignment: .top)
         .id(quote)
         .transition(.opacity.combined(with: .offset(y: 3)))
         .animation(.easeInOut(duration: 0.6), value: quote)
+    }
+}
+
+/// A torn scrap of cotton paper: rough edge, fibres, an old fold and one corner that won't lie flat.
+private struct Paper: View {
+    let seed: UInt64
+    let scale: CGFloat
+
+    private struct Dice {
+        var s: UInt64
+        mutating func next() -> CGFloat { s ^= s << 13; s ^= s >> 7; s ^= s << 17; return CGFloat(s % 10_000) / 10_000 }
+        mutating func next(_ a: CGFloat, _ b: CGFloat) -> CGFloat { a + (b - a) * next() }
+    }
+
+    var body: some View {
+        let room = 9 * scale
+        Canvas { ctx, size in
+            var d = Dice(s: seed | 1)
+            let r = CGRect(origin: .zero, size: size).insetBy(dx: room, dy: room), s = scale
+            // Edge: small tears on top of a slow wander, so no side is ruler-straight.
+            var pts: [CGPoint] = []
+            func side(_ a: CGPoint, _ b: CGPoint, _ nx: CGFloat, _ ny: CGFloat) {
+                let n = max(6, Int(hypot(b.x - a.x, b.y - a.y) / (2.2 * s))), phase = d.next(0, 6)
+                for k in 0..<n {
+                    let u = CGFloat(k) / CGFloat(n), off = (sin(u * 7 + phase) * 0.45 + d.next(-0.42, 0.42)) * s
+                    pts.append(CGPoint(x: a.x + (b.x - a.x) * u + nx * off, y: a.y + (b.y - a.y) * u + ny * off))
+                }
+            }
+            let tl = CGPoint(x: r.minX, y: r.minY), tr = CGPoint(x: r.maxX, y: r.minY), br = CGPoint(x: r.maxX, y: r.maxY), bl = CGPoint(x: r.minX, y: r.maxY)
+            side(tl, tr, 0, 1); side(tr, br, 1, 0); side(br, bl, 0, 1); side(bl, tl, 1, 0)
+            var sheet = Path(); sheet.addLines(pts); sheet.closeSubpath()
+
+            // It touches the desk along the top and lifts at the bottom corners, so the shadow is not even.
+            ctx.drawLayer { l in
+                l.addFilter(.blur(radius: 2.6 * s))
+                var lift = Path(); lift.move(to: CGPoint(x: tl.x + 2 * s, y: tl.y + 3 * s)); lift.addLine(to: CGPoint(x: tr.x - 1 * s, y: tr.y + 3 * s))
+                lift.addLine(to: CGPoint(x: br.x + 1.5 * s, y: br.y + 4 * s)); lift.addQuadCurve(to: CGPoint(x: bl.x + 1 * s, y: bl.y + 3 * s), control: CGPoint(x: r.midX, y: r.maxY - 0.5 * s)); lift.closeSubpath()
+                l.fill(lift, with: .color(.black.opacity(0.5)))
+            }
+            ctx.fill(sheet, with: .linearGradient(Gradient(colors: [Color(red: 0.965, green: 0.935, blue: 0.86), Color(red: 0.925, green: 0.88, blue: 0.775)]), startPoint: tl, endPoint: br))
+            ctx.drawLayer { l in
+                l.clip(to: sheet)
+                for _ in 0..<5 {      // uneven colour, like tea long dried
+                    let w = d.next(0.25, 0.6) * r.width, c = CGPoint(x: d.next(r.minX, r.maxX), y: d.next(r.minY, r.maxY))
+                    l.fill(Path(ellipseIn: CGRect(x: c.x - w / 2, y: c.y - w / 3, width: w, height: w * 0.66)),
+                           with: .radialGradient(Gradient(colors: [Color(red: 0.60, green: 0.42, blue: 0.20).opacity(0.10), .clear]), center: c, startRadius: 0, endRadius: w / 2))
+                }
+                for _ in 0..<Int(r.width * r.height / (s * s) / 170) {      // a few long, faint fibres
+                    let a = CGPoint(x: d.next(r.minX, r.maxX), y: d.next(r.minY, r.maxY)), len = d.next(3, 11) * s, w = d.next(0, 6.28)
+                    var f = Path(); f.move(to: a)
+                    f.addQuadCurve(to: CGPoint(x: a.x + cos(w) * len, y: a.y + sin(w) * len), control: CGPoint(x: a.x + cos(w + 0.7) * len * 0.5, y: a.y + sin(w + 0.7) * len * 0.5))
+                    l.stroke(f, with: .color(d.next() < 0.5 ? .white.opacity(0.30) : Color(red: 0.42, green: 0.29, blue: 0.15).opacity(0.13)), lineWidth: d.next(0.15, 0.32) * s)
+                }
+                var pale = Path(), dark = Path()      // grain
+                for k in 0..<Int(r.width * r.height / (s * s) / 5) {
+                    let g = CGRect(x: d.next(r.minX, r.maxX), y: d.next(r.minY, r.maxY), width: d.next(0.3, 0.9) * s, height: d.next(0.3, 0.7) * s)
+                    if k.isMultiple(of: 2) { pale.addRect(g) } else { dark.addRect(g) }
+                }
+                l.fill(pale, with: .color(.white.opacity(0.28)))
+                l.fill(dark, with: .color(Color(red: 0.42, green: 0.30, blue: 0.16).opacity(0.10)))
+                if r.width > 90 * s {      // only a sheet worth folding has a fold, and nobody folds quite straight
+                    l.drawLayer { f in
+                        let x = r.minX + r.width * d.next(0.36, 0.64), soft = d.next(0.6, 1)
+                        f.translateBy(x: x, y: r.midY); f.rotate(by: .degrees(d.next(-2.4, 2.4)))
+                        let h = r.height * 1.3
+                        f.fill(Path(CGRect(x: 0, y: -h / 2, width: 7 * s, height: h)), with: .linearGradient(Gradient(colors: [.black.opacity(0.085 * soft), .clear]), startPoint: .zero, endPoint: CGPoint(x: 7 * s, y: 0)))
+                        f.fill(Path(CGRect(x: -5 * s, y: -h / 2, width: 5 * s, height: h)), with: .linearGradient(Gradient(colors: [.clear, .white.opacity(0.28 * soft)]), startPoint: CGPoint(x: -5 * s, y: 0), endPoint: .zero))
+                    }
+                }
+                let c = CGPoint(x: br.x, y: br.y), k = min(20 * s, r.height * 0.5)      // the corner that lifts catches light, then falls away
+                l.fill(Path(CGRect(x: c.x - k, y: c.y - k, width: k, height: k)), with: .linearGradient(Gradient(stops: [.init(color: .clear, location: 0.45), .init(color: .white.opacity(0.38), location: 0.62), .init(color: .black.opacity(0.13), location: 1)]), startPoint: CGPoint(x: c.x - k, y: c.y - k), endPoint: c))
+            }
+            ctx.stroke(sheet, with: .color(Color(red: 1, green: 0.985, blue: 0.94).opacity(0.75)), lineWidth: 0.55 * s)      // torn cotton shows white
+            ctx.stroke(sheet.offsetBy(dx: 0.25 * s, dy: 0.35 * s), with: .color(Color(red: 0.45, green: 0.32, blue: 0.17).opacity(0.28)), lineWidth: 0.3 * s)
+        }
+        .padding(-room)
     }
 }
 
@@ -747,11 +918,16 @@ final class MiniTimerPanel: NSPanel {
 
     override var canBecomeKey: Bool { false }
 
+    private var fittedStyle = Engine.shared.settings.deskStyle
+
     /// Resize the panel to its content (after a size change), keeping the top-left corner fixed.
+    /// Changing between brass and line keeps the middle fixed, so one stands where the other stood.
     func fitContent() {
+        let style = Engine.shared.settings.deskStyle, swapped = style != fittedStyle
+        fittedStyle = style
         guard let size = contentView?.fittingSize, size != frame.size else { return }
         let top = frame.maxY
-        setFrame(NSRect(x: frame.minX, y: top - size.height, width: size.width, height: size.height), display: true)
+        setFrame(NSRect(x: swapped ? frame.midX - size.width / 2 : frame.minX, y: top - size.height, width: size.width, height: size.height), display: true)
         clampToScreen()
     }
 

@@ -1,8 +1,10 @@
 #!/bin/bash
 # pomo — drive the Pomo menu-bar timer from the terminal.
 #   pomo start [intention...]   pomo pause | resume | toggle | skip | reset | status | hide | show
+#   pomo minimal [on|off]  — only the line and its falling grain, or the brass hourglass
 #   pomo video [on|off]  — show/hide the YouTube video player (sound keeps playing)
 #   pomo extend [min]  (or pomo +5)  — a few more minutes; right after a phase ends, steps back into it
+#   pomo mood [--talks] list | add <name> <search> [search…] | remove <name> | reset  — edit music moods
 cmd="${1:-status}"; shift || true
 case "$cmd" in
   hide|show) open -g "pomo://$cmd"; echo "hourglass: $cmd" ;;
@@ -10,6 +12,7 @@ case "$cmd" in
   extend|snooze|+*)
     m="${1:-5}"; [[ "$cmd" == +* ]] && m="${cmd#+}"
     open -g "pomo://extend?min=$m"; sleep 0.3; exec "$0" status ;;
+  minimal) if [ -n "${1:-}" ]; then open -g "pomo://minimal?value=$1"; else open -g "pomo://minimal"; fi; echo "minimal: ${1:-toggled}" ;;
   size) open -g "pomo://size?value=${1:-100}"; echo "hourglass size: ${1:-100}%" ;;
   start|resume|pause|toggle|skip|reset)
     q=""
@@ -17,6 +20,42 @@ case "$cmd" in
       q="?intent=$(python3 -c 'import sys,urllib.parse;print(urllib.parse.quote(" ".join(sys.argv[1:])))' "$@")"
     fi
     open -g "pomo://$cmd$q"; sleep 0.3; exec "$0" status ;;
+  mood|moods)
+    # pomo mood [list] | add <name> <search> [search…] | remove <name> | reset   (talks: --talks)
+    file="music.json"; [ "${1:-}" = "--talks" ] && { file="talks.json"; shift; }
+    dir="$HOME/Library/Application Support/Pomo"; sub="${1:-list}"; shift || true
+    pgrep -xq Pomo || { echo "Pomo is not running"; exit 1; }
+    case "$sub" in
+      list)
+        if [ "$file" = "talks.json" ]; then
+          [ -f "$dir/$file" ] && python3 -c 'import json,sys;[print(" ",m["name"]) for m in json.load(open(sys.argv[1]))]' "$dir/$file" || echo "  (built-in topics)"
+        else
+          sed -n 's/^moods=//p' "$dir/state" | tr '·' '\n' | sed 's/^ */  /;s/ *$//'
+          echo "now: $(sed -n 's/^mood=//p' "$dir/state")"
+        fi ;;
+      add|remove|rm)
+        [ $# -ge 1 ] || { echo "usage: pomo mood add <name> <search> [search…] | remove <name>"; exit 1; }
+        [ "$sub" = add ] && [ $# -lt 2 ] && { echo "add needs at least one YouTube search"; exit 1; }
+        open -g "pomo://moods-export?list=${file%.json}"; for _ in 1 2 3 4 5 6 7 8 9 10; do [ -f "$dir/$file" ] && break; sleep 0.2; done
+        python3 - "$dir/$file" "$sub" "$@" <<'PY' || exit 1
+import json, sys
+path, sub, name, *queries = sys.argv[1:]
+moods = json.load(open(path))
+if name == "Mix": sys.exit('"Mix" is reserved')
+if sub == "add":
+    moods = [m for m in moods if m["name"] != name] + [{"name": name, "queries": queries}]
+    print(f'added "{name}" ({len(queries)} search{"es" if len(queries) != 1 else ""})')
+else:
+    left = [m for m in moods if m["name"] != name]
+    if len(left) == len(moods): sys.exit(f'no mood called "{name}"')
+    if not left: sys.exit("can't remove the last mood")
+    moods = left; print(f'removed "{name}"')
+json.dump(moods, open(path, "w"), indent=2, ensure_ascii=False)
+PY
+        open -g "pomo://moods-reload" ;;
+      reset) rm -f "$dir/$file"; open -g "pomo://moods-reload"; echo "back to the built-in ${file%.json} moods" ;;
+      *) echo "usage: pomo mood [--talks] list | add <name> <search> [search…] | remove <name> | reset"; exit 1 ;;
+    esac ;;
   status)
     pgrep -xq Pomo || { echo "Pomo is not running"; exit 1; }
     f="$HOME/Library/Application Support/Pomo/state"
@@ -28,5 +67,5 @@ case "$cmd" in
     case "$phase" in shortBreak) phase="short break";; longBreak) phase="long break";; esac
     echo "$state $phase $remaining${intention:+  — $intention}   (today: $today block$([ "$today" = 1 ] || echo s), ${minutes}m)"
     [ -n "$music" ] && echo "   ♪ $music"; true ;;
-  *) echo "usage: pomo start [intention] | pause | resume | toggle | skip | reset | status | extend [min] | hide | show | video [on|off] | size <70-180>"; exit 1 ;;
+  *) echo "usage: pomo start [intention] | pause | resume | toggle | skip | reset | status | extend [min] | hide | show | minimal [on|off] | video [on|off] | size <70-180> | mood [list|add|remove|reset]"; exit 1 ;;
 esac

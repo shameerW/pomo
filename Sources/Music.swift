@@ -33,6 +33,10 @@ enum MusicLibrary {
         Mood(name: "Bansuri & flute", queries: [
             "bansuri flute meditation music", "Hariprasad Chaurasia bansuri raga", "indian flute music for focus",
         ]),
+        Mood(name: "Classical", queries: [
+            "Mozart piano sonatas for studying", "Mozart for concentration and focus", "Beethoven piano sonatas full",
+            "Beethoven symphonies full", "Bach cello suites full", "Chopin nocturnes complete",
+        ]),
         // Queries come from RagaClock at play time: the raga that fits the hour.
         Mood(name: RagaClock.moodName, queries: []),
         Mood(name: "Shamanic", queries: [
@@ -66,26 +70,54 @@ enum MusicLibrary {
         }
         return fallback
     }
+
+    static func save(_ moods: [Mood], to file: String) {
+        let enc = JSONEncoder()
+        enc.outputFormatting = [.prettyPrinted, .withoutEscapingSlashes]
+        guard let data = try? enc.encode(moods) else { return }
+        try? data.write(to: Paths.support.appendingPathComponent(file), options: .atomic)
+    }
+
+    static func remove(_ file: String) {
+        try? FileManager.default.removeItem(at: Paths.support.appendingPathComponent(file))
+    }
 }
 
 /// Search goes through the official YouTube Data API when the user has added an API key in Settings;
 /// without one it falls back to reading the public results page. Results are cached per query for 3 days.
 enum YouTubeSearch {
+    /// YouTube's own length filter, so all ~20 results are usable instead of a handful.
+    enum Length: String { case long, medium }   // long = over 20 min (music), medium = 4–20 min (talks)
+    /// The same search always returns the same top results, so each search is run with a randomly
+    /// chosen ordering; different orderings surface different videos.
+    enum Order: String, CaseIterable { case relevance, viewCount, date, rating }
+
     /// Returns every video with a known length; callers filter by the length they want.
-    @MainActor static func search(_ query: String) async -> [Track] {
+    @MainActor static func search(_ query: String, length: Length, order: Order = Order.allCases.randomElement()!) async -> [Track] {
         let apiKey = Secrets.youtubeAPIKey.trimmingCharacters(in: .whitespacesAndNewlines)
-        let found = apiKey.isEmpty ? await resultsPage(query) : await api(query, key: apiKey)
+        let found = apiKey.isEmpty ? await resultsPage(query, length: length, order: order)
+                                   : await api(query, key: apiKey, length: length, order: order)
         return found.filter { Track.isValidID($0.id) }
+    }
+
+    /// The results page's `sp` parameter: protobuf {1: sort, 2: {3: duration}}, base64.
+    /// sort 0 relevance / 1 rating / 2 upload date / 3 view count; duration 2 = over 20 min, 3 = 4–20 min.
+    static func sp(_ length: Length, _ order: Order) -> String {
+        let sort: UInt8 = switch order { case .relevance: 0; case .rating: 1; case .date: 2; case .viewCount: 3 }
+        let dur: UInt8 = length == .long ? 2 : 3
+        let bytes: [UInt8] = (sort == 0 ? [] : [0x08, sort]) + [0x12, 0x02, 0x18, dur]
+        return Data(bytes).base64EncodedString()
     }
 
     /// YouTube Data API v3: search.list (100 units) + videos.list for durations (1 unit). The free daily
     /// quota (10,000 units) covers ~100 uncached searches a day; with the cache, far more than Pomo needs.
-    static func api(_ query: String, key apiKey: String) async -> [Track] {
-        let key = "ytapi.cache.\(query)"
+    static func api(_ query: String, key apiKey: String, length: Length, order: Order) async -> [Track] {
+        let key = "ytapi3.cache.\(length.rawValue).\(order.rawValue).\(query)"
         if let cached = cached(key) { return cached }
         var s = URLComponents(string: "https://www.googleapis.com/youtube/v3/search")!
         s.queryItems = [.init(name: "part", value: "snippet"), .init(name: "type", value: "video"),
-                        .init(name: "videoEmbeddable", value: "true"), .init(name: "maxResults", value: "25"),
+                        .init(name: "videoEmbeddable", value: "true"), .init(name: "maxResults", value: "50"),
+                        .init(name: "videoDuration", value: length.rawValue), .init(name: "order", value: order.rawValue),
                         .init(name: "q", value: query), .init(name: "key", value: apiKey)]
         guard let found = await json(s.url!), let items = found["items"] as? [[String: Any]] else { return [] }
         var titles: [String: String] = [:]
@@ -144,15 +176,15 @@ enum YouTubeSearch {
     }
 
     /// No-key fallback: the public results page.
-    static func resultsPage(_ query: String) async -> [Track] {
-        let key = "yt2.cache.\(query)"
+    static func resultsPage(_ query: String, length: Length, order: Order) async -> [Track] {
+        let key = "yt3.cache.\(length.rawValue).\(order.rawValue).\(query)"
         if let blob = UserDefaults.standard.data(forKey: key),
            let cached = try? JSONDecoder().decode(Cached.self, from: blob),
            Date().timeIntervalSince(cached.at) < 3 * 86400, !cached.tracks.isEmpty {
             return cached.tracks
         }
         var comps = URLComponents(string: "https://www.youtube.com/results")!
-        comps.queryItems = [URLQueryItem(name: "search_query", value: query)]
+        comps.queryItems = [URLQueryItem(name: "search_query", value: query), URLQueryItem(name: "sp", value: sp(length, order))]
         var req = URLRequest(url: comps.url!)
         req.setValue("Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0) AppleWebKit/605.1.15 Safari/605.1.15", forHTTPHeaderField: "User-Agent")
         req.setValue("en-US,en", forHTTPHeaderField: "Accept-Language")
@@ -206,20 +238,26 @@ enum YouTubeSearch {
 @Observable
 final class Music: NSObject, WKScriptMessageHandler, WKNavigationDelegate, WKUIDelegate {
     /// Focus music: long sets and ambiences, played during focus blocks.
-    static let shared = Music(key: "music", moods: MusicLibrary.load(), lengths: 25...100_000, volume: 45, randomStart: true)
+    static let shared = Music(key: "music", file: "music.json", fallback: MusicLibrary.defaults,
+                              lengths: 25...100_000, volume: 45, randomStart: true)
     /// Break talks: 3–15 min motivational speeches, a fresh one each break.
-    static let talks = Music(key: "talks", moods: MusicLibrary.load("talks.json", fallback: MusicLibrary.talks),
+    static let talks = Music(key: "talks", file: "talks.json", fallback: MusicLibrary.talks,
                              lengths: 3...15, volume: 70, randomStart: false)
 
     static func stopAll() { shared.pause(); talks.pause() }
+    /// How many played tracks to skip before one may repeat.
+    static let recentLimit = 300
 
     private(set) var current: Track?
     private(set) var isPlaying = false
     private(set) var status = ""
     /// Set when the current track was chosen as the raga of the hour.
     private(set) var raga: Raga?
-    let moods: [Mood]
+    private(set) var moods: [Mood]
     let isTalks: Bool
+    /// The built-in list, used when there is no custom file (and by "Restore defaults").
+    let defaultMoods: [Mood]
+    private let file: String
     private let key: String
     private let lengths: ClosedRange<Int>
     private let randomStart: Bool
@@ -232,21 +270,24 @@ final class Music: NSObject, WKScriptMessageHandler, WKNavigationDelegate, WKUID
         didSet {
             UserDefaults.standard.set(volume, forKey: "\(key).volume")
             js("setVol(\(Int(volume)))")
+            windingDown = false
         }
     }
 
     private var web: WKWebView?
     private var host: NSWindow?
     private var ready = false
+    private var loadedAt = Date.distantPast
     private var wantPlaying = false
+    private var windingDown = false
     private var failures = 0
     private var recent: [String]
 
-    private init(key: String, moods: [Mood], lengths: ClosedRange<Int>, volume: Double, randomStart: Bool) {
+    private init(key: String, file: String, fallback: [Mood], lengths: ClosedRange<Int>, volume: Double, randomStart: Bool) {
         self.key = key
-        // Custom music.json files still get the raga clock.
-        self.moods = key == "music" && !moods.contains(where: { $0.name == RagaClock.moodName })
-            ? moods + [Mood(name: RagaClock.moodName, queries: [])] : moods
+        self.file = file
+        defaultMoods = fallback
+        moods = Music.withRaga(MusicLibrary.load(file, fallback: fallback), key: key)
         self.lengths = lengths
         self.randomStart = randomStart
         isTalks = key == "talks"
@@ -254,6 +295,55 @@ final class Music: NSObject, WKScriptMessageHandler, WKNavigationDelegate, WKUID
         mood = UserDefaults.standard.string(forKey: "\(key).mood") ?? "Mix"
         self.volume = UserDefaults.standard.object(forKey: "\(key).volume") as? Double ?? volume
         super.init()
+    }
+
+    /// Custom music.json files still get the raga clock, unless the user removed it in the mood editor.
+    private static func withRaga(_ moods: [Mood], key: String) -> [Mood] {
+        guard key == "music", !UserDefaults.standard.bool(forKey: "\(key).ragaRemoved"),
+              !moods.contains(where: { $0.name == RagaClock.moodName }) else { return moods }
+        return moods + [Mood(name: RagaClock.moodName, queries: [])]
+    }
+
+    // MARK: editing moods (mood editor, `pomo mood …`)
+
+    /// Replace the mood list and save it to the custom file. An empty list is refused.
+    func setMoods(_ new: [Mood]) {
+        guard !new.isEmpty, !Screenshots.isActive else { return }
+        moods = new
+        if key == "music" { UserDefaults.standard.set(!new.contains(where: { $0.name == RagaClock.moodName }), forKey: "\(key).ragaRemoved") }
+        MusicLibrary.save(new, to: file)
+        keepSelectionValid()
+    }
+
+    /// Delete the custom file and go back to the built-in moods.
+    func restoreDefaultMoods() {
+        guard !Screenshots.isActive else { return }
+        MusicLibrary.remove(file)
+        UserDefaults.standard.removeObject(forKey: "\(key).ragaRemoved")
+        moods = Music.withRaga(defaultMoods, key: key)
+        keepSelectionValid()
+    }
+
+    /// Re-read the custom file after `pomo mood` edited it.
+    func reloadMoods() {
+        // A custom file without the raga mood means it was removed (the editor and `pomo mood` always keep it otherwise).
+        if key == "music" {
+            let custom = FileManager.default.fileExists(atPath: Paths.support.appendingPathComponent(file).path)
+            let hasRaga = MusicLibrary.load(file, fallback: defaultMoods).contains(where: { $0.name == RagaClock.moodName })
+            UserDefaults.standard.set(custom && !hasRaga, forKey: "\(key).ragaRemoved")
+        }
+        moods = Music.withRaga(MusicLibrary.load(file, fallback: defaultMoods), key: key)
+        keepSelectionValid()
+    }
+
+    /// Write the current list to the custom file if there is none yet, so the CLI has something to edit.
+    func exportMoods() {
+        guard !FileManager.default.fileExists(atPath: Paths.support.appendingPathComponent(file).path) else { return }
+        MusicLibrary.save(moods, to: file)
+    }
+
+    private func keepSelectionValid() {
+        if mood != "Mix", !moods.contains(where: { $0.name == mood }) { mood = "Mix" }
     }
 
     /// Screenshot mode: show a track as playing without loading anything.
@@ -267,9 +357,19 @@ final class Music: NSObject, WKScriptMessageHandler, WKNavigationDelegate, WKUID
     /// Focus started or resumed: continue the current track, or find a new one.
     func play() {
         wantPlaying = true
+        windingDown = false
         updateHost()
         if current != nil, ready { js("fadeIn()"); isPlaying = true; return }
+        // Still loading: it starts by itself when ready. After a while, assume it never will and look for another.
+        if current != nil, status.isEmpty, Date().timeIntervalSince(loadedAt) < 15 { return }
         Task { await shuffle() }
+    }
+
+    /// Sink to silence over the seconds left, without stopping; nil means there is time again, so come back up.
+    func windDown(_ left: TimeInterval?) {
+        guard isPlaying, windingDown != (left != nil) else { return }
+        windingDown = left != nil
+        if let left { js("ramp(0, \(Int(max(1, left - 1) * 1000)))") } else { js("ramp(target, 2500)") }
     }
 
     /// Break, pause, skip or reset: fade out and hold the position.
@@ -298,17 +398,18 @@ final class Music: NSObject, WKScriptMessageHandler, WKNavigationDelegate, WKUID
         searching = true
         defer { searching = false }
         status = isTalks ? "Finding a talk…" : "Finding something good…"
-        let pool = mood == "Mix" ? moods : moods.filter { $0.name == mood }
-        guard !pool.isEmpty else { status = "No moods configured"; return }
         // A query can come back with nothing of the right length; try a few before giving up.
         var reached = false
         for _ in 0..<4 {
-            guard let m = pool.randomElement() else { break }
+            let wanted = mood
+            guard let m = (wanted == "Mix" ? moods : moods.filter { $0.name == wanted }).randomElement() else { status = "No moods configured"; return }
             let r: Raga? = m.name == RagaClock.moodName ? RagaClock.pick() : nil
             guard let q = (r?.queries ?? m.queries).randomElement() else { continue }
-            let all = await YouTubeSearch.search(q)
+            let all = await YouTubeSearch.search(q, length: isTalks ? .medium : .long)
             reached = reached || !all.isEmpty
-            if let pick = all.filter({ lengths.contains($0.minutes) && !recent.contains($0.id) }).prefix(8).randomElement() {
+            guard wanted == mood else { reached = true; continue }      // another mood was picked while this one was being searched
+            // Any result of the right length that hasn't played recently, not just the top few.
+            if let pick = all.filter({ lengths.contains($0.minutes) && !recent.contains($0.id) }).randomElement() {
                 raga = r
                 load(pick)
                 return
@@ -329,10 +430,12 @@ final class Music: NSObject, WKScriptMessageHandler, WKNavigationDelegate, WKUID
         guard Track.isValidID(track.id) else { return }
         current = track
         status = ""
-        recent = Array(([track.id] + recent).prefix(30))
+        recent = Array(([track.id] + recent).prefix(Music.recentLimit))
         UserDefaults.standard.set(recent, forKey: "\(key).recent")
         ensureWebView()
         ready = false
+        windingDown = false
+        loadedAt = Date()
         // Long ambiences start at a random point so they don't always open the same way.
         let start = randomStart && track.minutes > 90 ? Int.random(in: 0...(track.minutes - 60) * 60) : 0
         web?.loadHTMLString(Self.page(id: track.id, start: start, volume: Int(volume), autoplay: wantPlaying),
@@ -432,6 +535,7 @@ final class Music: NSObject, WKScriptMessageHandler, WKNavigationDelegate, WKUID
         case "ready":
             ready = true
             failures = 0
+            windingDown = false      // a track that arrives in the last half minute fades too
             if wantPlaying { js("fadeIn()"); isPlaying = true }
         case "ended":
             Task { await shuffle() }
@@ -451,7 +555,7 @@ final class Music: NSObject, WKScriptMessageHandler, WKNavigationDelegate, WKUID
         <div id="p"></div>
         <script src="https://www.youtube.com/iframe_api"></script>
         <script>
-        let player, target = \(volume), fader;
+        let player, target = \(volume), fader, leaving = false;
         const post = m => window.webkit.messageHandlers.pomo.postMessage(m);
         function onYouTubeIframeAPIReady() {
           player = new YT.Player('p', {
@@ -467,12 +571,12 @@ final class Music: NSObject, WKScriptMessageHandler, WKNavigationDelegate, WKUID
         }
         function ramp(to, ms, done) {
           clearInterval(fader);
-          let v = player.getVolume(), steps = 20, i = 0, d = (to - v) / steps;
+          let v = player.getVolume(), steps = Math.max(20, ms / 250), i = 0, d = (to - v) / steps;
           fader = setInterval(() => { i++; player.setVolume(Math.round(v + d * i)); if (i >= steps) { clearInterval(fader); done && done(); } }, ms / steps);
         }
-        function fadeIn() { if (!player) return; player.playVideo(); ramp(target, 2500); }
-        function fadeOut() { if (!player) return; ramp(0, 1500, () => player.pauseVideo()); }
-        function setVol(v) { target = v; if (player && player.getPlayerState() === 1) player.setVolume(v); }
+        function fadeIn() { if (!player) return; leaving = false; player.playVideo(); ramp(target, 2500); }
+        function fadeOut() { if (!player) return; leaving = true; ramp(0, 1500, () => player.pauseVideo()); }
+        function setVol(v) { target = v; if (leaving) return; clearInterval(fader); if (player && player.getPlayerState() === 1) player.setVolume(v); }
         </script></body></html>
         """
     }

@@ -1,74 +1,40 @@
 import AppKit
 import SwiftUI
 
-/// Hourglass whose sand drains with the phase's progress: top bulb empties, bottom bulb fills,
-/// a thin stream falls while the timer runs. One drawing serves the pill, menu bar and app icon.
-struct HourglassView: View {
-    var progress: Double
-    var color: Color
-    var sand: Color? = nil      // defaults to `color`
-    var flowing = false
+/// The Pomo mark: an hourglass drawn as one unbroken line, and the single grain that is falling now.
+/// The same drawing serves the menu bar, the window, the app icon and the docs.
+struct PomoMark: View {
+    var line: Color = .primary
+    var grain: Color = PomoMark.gold
+    var progress: Double = 0.24     // how far the block has run; the logo keeps its grain up, with the time still ahead
+    var drawn: Double = 1           // how much of the line has been drawn, for animation
+    var weight: CGFloat = 0.075     // line width as a share of the height
+
+    static let gold = Color(red: 0.96, green: 0.70, blue: 0.28)
+    static let aspect: CGFloat = 0.72
 
     var body: some View {
         Canvas { ctx, size in
-            let w = size.width, h = size.height
-            let p = min(max(progress, 0), 1)
-            func pt(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: x * w, y: y * h) }
-            let line = max(1, w * 0.075)
+            let h = min(size.height, size.width / Self.aspect), w = h * Self.aspect
+            let lw = h * weight, x0 = (size.width - w) / 2 + lw / 2, y0 = (size.height - h) / 2 + lw / 2
+            let iw = w - lw, ih = h - lw
+            func pt(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: x0 + x * iw, y: y0 + y * ih) }
 
-            // Caps.
-            for y in [0.06, 0.94] as [CGFloat] {
-                let bar = Path(roundedRect: CGRect(x: 0.16 * w, y: y * h - line * 0.8, width: 0.68 * w, height: line * 1.6),
-                               cornerRadius: line * 0.8)
-                ctx.fill(bar, with: .color(color))
-            }
-            // Glass: two bulbs meeting at a narrow neck.
-            var glass = Path()
-            glass.move(to: pt(0.27, 0.12))
-            glass.addCurve(to: pt(0.46, 0.48), control1: pt(0.25, 0.32), control2: pt(0.40, 0.42))
-            glass.addCurve(to: pt(0.27, 0.88), control1: pt(0.40, 0.58), control2: pt(0.25, 0.68))
-            glass.move(to: pt(0.73, 0.12))
-            glass.addCurve(to: pt(0.54, 0.48), control1: pt(0.75, 0.32), control2: pt(0.60, 0.42))
-            glass.addCurve(to: pt(0.73, 0.88), control1: pt(0.60, 0.58), control2: pt(0.75, 0.68))
-            ctx.stroke(glass, with: .color(color), style: StrokeStyle(lineWidth: line, lineCap: .round))
+            var p = Path()
+            p.move(to: pt(0, 0))
+            p.addLine(to: pt(1, 0))
+            p.addCurve(to: pt(0, 1), control1: pt(1, 0.43), control2: pt(0, 0.57))
+            p.addLine(to: pt(1, 1))
+            p.addCurve(to: pt(0, 0), control1: pt(1, 0.57), control2: pt(0, 0.43))
+            if drawn >= 1 { p.closeSubpath() }
+            ctx.stroke(drawn >= 1 ? p : p.trimmedPath(from: 0, to: max(0.001, drawn)), with: .color(line),
+                       style: StrokeStyle(lineWidth: lw, lineCap: .round, lineJoin: .round))
 
-            let sandFill = GraphicsContext.Shading.color(sand ?? color)
-            // Half-width of the glass interior at height y (approximates the bulb curve).
-            func half(_ y: CGFloat) -> CGFloat {
-                let d = abs(y - 0.5) / 0.36            // 0 at the neck, 1 at the caps
-                return 0.035 + 0.17 * pow(min(d, 1), 0.75)
-            }
-            // Top bulb: sand rests on the neck, its surface sinking as time passes.
-            let topLow: CGFloat = 0.46, topHigh: CGFloat = 0.20
-            let topLevel = topLow - (topLow - topHigh) * CGFloat(1 - p)
-            if p < 0.995 {
-                var s = Path()
-                s.move(to: pt(0.5 - half(topLevel), topLevel))
-                s.addLine(to: pt(0.5 + half(topLevel), topLevel))
-                stride(from: topLevel, through: topLow, by: 0.02).forEach { s.addLine(to: pt(0.5 + half($0), $0)) }
-                stride(from: topLow, through: topLevel, by: -0.02).forEach { s.addLine(to: pt(0.5 - half($0), $0)) }
-                s.closeSubpath()
-                ctx.fill(s, with: sandFill)
-            }
-            // Bottom bulb: a mound that grows with progress.
-            let botBase: CGFloat = 0.84, botTop: CGFloat = 0.58
-            let botLevel = botBase - (botBase - botTop) * CGFloat(p)
-            if p > 0.005 {
-                var b = Path()
-                b.move(to: pt(0.5 - half(botBase), botBase))
-                stride(from: botBase, through: botLevel, by: -0.02).forEach { b.addLine(to: pt(0.5 - half($0), $0)) }
-                b.addQuadCurve(to: pt(0.5 + half(botLevel), botLevel), control: pt(0.5, botLevel - 0.07))
-                stride(from: botLevel, through: botBase, by: 0.02).forEach { b.addLine(to: pt(0.5 + half($0), $0)) }
-                b.closeSubpath()
-                ctx.fill(b, with: sandFill)
-            }
-            // Falling stream through the neck.
-            if flowing && p > 0.005 && p < 0.995 {
-                var stream = Path()
-                stream.move(to: pt(0.5, 0.47))
-                stream.addLine(to: pt(0.5, botLevel - 0.05))
-                ctx.stroke(stream, with: sandFill, style: StrokeStyle(lineWidth: max(0.8, w * 0.045), lineCap: .round))
-            }
+            // The grain sinks through the top bulb, drops through the neck at half time, and settles in the bottom one.
+            let q = CGFloat(min(max(progress, 0), 1)), d = h * max(0.125, weight * 1.35) * CGFloat(min(1, max(0, (drawn - 0.85) / 0.15)))
+            let y: CGFloat = q < 0.48 ? 0.16 + 0.25 * q : q > 0.52 ? 0.72 + 0.25 * (q - 0.52) : 0.28 + 11 * (q - 0.48)
+            let c = pt(0.5, y)
+            ctx.fill(Path(ellipseIn: CGRect(x: c.x - d / 2, y: c.y - d / 2, width: d, height: d)), with: .color(grain))
         }
     }
 }
@@ -76,17 +42,16 @@ struct HourglassView: View {
 enum Logo {
     @MainActor private static var cache: [Int: NSImage] = [:]
 
-    /// Template image for the menu bar, quantised to 24 sand levels so it is rendered at most ~50 times.
-    @MainActor static func menuBar(progress: Double, flowing: Bool) -> NSImage {
+    /// Template image for the menu bar: the grain falls as the phase runs. Quantised to 24 steps so few images are rendered.
+    @MainActor static func menuBar(progress: Double) -> NSImage {
         let level = Int((min(max(progress, 0), 1) * 24).rounded())
-        let key = level * 2 + (flowing ? 1 : 0)
-        if let img = cache[key] { return img }
+        if let img = cache[level] { return img }
         let renderer = ImageRenderer(content:
-            HourglassView(progress: Double(level) / 24, color: .black, flowing: flowing).frame(width: 14, height: 18))
+            PomoMark(line: .black, grain: .black, progress: Double(level) / 24, weight: 0.085).frame(width: 14, height: 17))
         renderer.scale = 2
         let img = renderer.nsImage ?? NSImage()
         img.isTemplate = true
-        cache[key] = img
+        cache[level] = img
         return img
     }
 }
