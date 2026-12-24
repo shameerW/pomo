@@ -8,13 +8,19 @@
 
 A brass hourglass on your Mac whose sand is your Pomodoro timer.
 
-<a href="docs/pomo.mp4?raw=true"><img src="docs/pomo.gif" width="860" alt="Notifications pile up until the screen shatters. In the dark, one hourglass. It turns, and there is flow."></a>
+<a href="#the-film"><img src="docs/pomo.gif" width="860" alt="Notifications pile up until the screen shatters. In the dark, one hourglass. It turns, and there is flow."></a>
 
-[**Watch the film, with sound**](docs/pomo.mp4?raw=true) &nbsp;·&nbsp; [Install](#install) &nbsp;·&nbsp; [Guide](docs/GUIDE.md)
+[**Watch the film, with sound**](#the-film) &nbsp;·&nbsp; [Install](#install) &nbsp;·&nbsp; [Guide](docs/GUIDE.md)
 
 </div>
 
 <br>
+
+## The film
+
+Fifty-one seconds, best with sound.
+
+https://github.com/user-attachments/assets/46d76969-c805-48f1-a878-a3674842d472
 
 ## Focus
 
