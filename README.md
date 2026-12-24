@@ -8,9 +8,9 @@
 
 A brass hourglass on your Mac whose sand is your Pomodoro timer.
 
-<a href="docs/pomo.mp4"><img src="docs/pomo.gif" width="860" alt="Notifications pile up until the screen shatters. In the dark, one hourglass. It turns, and there is flow."></a>
+<a href="docs/pomo.mp4?raw=true"><img src="docs/pomo.gif" width="860" alt="Notifications pile up until the screen shatters. In the dark, one hourglass. It turns, and there is flow."></a>
 
-[**Watch the film, with sound**](docs/pomo.mp4) &nbsp;·&nbsp; [Install](#install) &nbsp;·&nbsp; [Guide](docs/GUIDE.md)
+[**Watch the film, with sound**](docs/pomo.mp4?raw=true) &nbsp;·&nbsp; [Install](#install) &nbsp;·&nbsp; [Guide](docs/GUIDE.md)
 
 </div>
 
