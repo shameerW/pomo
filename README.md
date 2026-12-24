@@ -8,19 +8,13 @@
 
 A brass hourglass on your Mac whose sand is your Pomodoro timer.
 
-<a href="#the-film"><img src="docs/pomo.gif" width="860" alt="Notifications pile up until the screen shatters. In the dark, one hourglass. It turns, and there is flow."></a>
-
-[**Watch the film, with sound**](#the-film) &nbsp;·&nbsp; [Install](#install) &nbsp;·&nbsp; [Guide](docs/GUIDE.md)
-
 </div>
 
-<br>
-
-## The film
-
-Fifty-one seconds. It starts muted, so click the speaker: it is made to be heard.
-
 https://github.com/user-attachments/assets/46d76969-c805-48f1-a878-a3674842d472
+
+<p align="center"><a href="#install">Install</a> &nbsp;·&nbsp; <a href="docs/GUIDE.md">Guide</a></p>
+
+<br>
 
 ## Focus
 
@@ -71,7 +65,7 @@ $ ./pomo status
 
 The hourglass, the sand and the tree are drawn in Swift. The gong and the bowl are synthesized in Python. There are no packages to install and no Xcode project.
 
-Choose your own wood, metal, stone and sand. Add ragas, rain or talks, silence notifications while you work (new, with a short setup), or change the length of everything. It's all in the [**guide**](docs/GUIDE.md).
+Choose your own wood, metal, stone and sand. Add ragas, rain or talks, silence notifications while you work, or change the length of everything. It's all in the [**guide**](docs/GUIDE.md).
 
 <p align="center"><img src="docs/styles.png" width="860" alt="Brass on walnut, silver on slate, cream on cream, ebony on marble"></p>
 
