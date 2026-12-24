@@ -6,7 +6,7 @@ Everything Pomo does, in detail. For the short version, see the [README](../READ
 
 ### ⏳ An hourglass on your desk
 
-<img align="right" src="hourglass.gif" width="300" alt="The hourglass draining, flipping over and starting a break">
+<p align="center"><img src="hourglass.gif" width="300" alt="The hourglass draining, flipping over and starting a break"></p>
 
 A desk ornament floats above every app and Space. It's a polished-brass hourglass on a walnut plinth, and **the sand is the timer**. The top bulb empties into a funnel, grains fall through the neck, and a cone builds up below.
 
@@ -24,8 +24,6 @@ A parchment slip underneath shows the current quote.
 **Minimal mode** keeps only the line and its falling grain. Right-click the glass and choose **Minimal**, or use Settings › Desk › **Hourglass › Line**, or `pomo minimal on`. The time sits small beneath it, and grows when you point at it, when it's paused, and in the last minute. Right-click the line for everything else, including the way back to brass.
 
 You can drag it anywhere and resize it from 70% to 180%. When you're about to present, press **⌃⌥P** to hide it. The timer and music keep running.
-
-<br clear="right">
 
 ### 🌳 A bonsai that grows with your focus
 
@@ -58,7 +56,7 @@ To use the music:
 
 ### ⏱ Built for flow
 
-<img align="right" src="window-light.png" width="290" alt="The Pomo window: the mark, the time, one thing and one button">
+<p align="center"><img src="window-light.png" width="290" alt="The Pomo window: the mark, the time, one thing and one button"></p>
 
 - **Intention.** Each block starts with *"What is the one thing?"* Your answer stays on screen while you work.
 - **"Just a few more minutes."** Add time without breaking your stride:
@@ -68,8 +66,6 @@ To use the music:
 - **Daily summary.** Each evening a notification lists your blocks, minutes focused, what you worked on and your 7-day average. There are no streaks.
 - **Silence (new).** Settings › Time › **Silence notifications** turns on Do Not Disturb for each focus block and off again for rests, pauses and when Pomo quits. macOS gives apps no direct switch for this, so you make two small shortcuts once, named exactly `Pomo Focus On` and `Pomo Focus Off`, and Settings shows you how. It has had little real-world testing yet: if Do Not Disturb ever stays on, switch it off in Control Center. It switches Do Not Disturb off after a block even if you had turned it on yourself.
 - **Dock and ⌘-Tab.** Pomo behaves like any other app, and its Dock icon shows the minutes left.
-
-<br clear="right">
 
 ### 🎨 Make it yours
 
