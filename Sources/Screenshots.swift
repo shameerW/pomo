@@ -112,6 +112,9 @@ enum Screenshots {
         }
         save(hero, to: "\(dir)/hero.png", scale: 2)
 
+        // On a MacBook, at true size.
+        save(MacBook().environment(\.colorScheme, .light), to: "\(dir)/macbook.png", scale: 1.5)
+
         // Animated demo: a block draining (sped up), the flip, and the break starting.
         var i = 0
         func frame(_ v: some View) { save(v, to: String(format: "\(dir)/frames/f%03d.png", i), scale: 2, background: true); i += 1 }
@@ -206,5 +209,90 @@ private struct Shot: View {
                       width: MiniTimerView.tableWidth(s) - 10) }
         }
         .padding(8)
+    }
+}
+
+/// The desk as it really is: a 14-inch MacBook's screen (1512 × 982 points) with the hourglass at its default size.
+private struct MacBook: View {
+    var body: some View {
+        VStack(spacing: 0) {
+            screen
+                .frame(width: 1512, height: 982).clipShape(RoundedRectangle(cornerRadius: 16))
+                .overlay(alignment: .top) {
+                    UnevenRoundedRectangle(bottomLeadingRadius: 10, bottomTrailingRadius: 10).fill(.black).frame(width: 186, height: 32)
+                }
+                .padding(EdgeInsets(top: 18, leading: 18, bottom: 26, trailing: 18))
+                .background(RoundedRectangle(cornerRadius: 32).fill(.black))
+                .padding(3)
+                .background(RoundedRectangle(cornerRadius: 35).fill(LinearGradient(colors: [Color(white: 0.62), Color(white: 0.34)], startPoint: .top, endPoint: .bottom)))
+            ZStack(alignment: .top) {
+                UnevenRoundedRectangle(topLeadingRadius: 3, bottomLeadingRadius: 26, bottomTrailingRadius: 26, topTrailingRadius: 3)
+                    .fill(LinearGradient(stops: [.init(color: Color(white: 0.86), location: 0), .init(color: Color(white: 0.70), location: 0.35), .init(color: Color(white: 0.36), location: 1)], startPoint: .top, endPoint: .bottom))
+                    .overlay(LinearGradient(stops: [.init(color: .black.opacity(0.35), location: 0), .init(color: .clear, location: 0.03), .init(color: .clear, location: 0.97), .init(color: .black.opacity(0.35), location: 1)], startPoint: .leading, endPoint: .trailing)
+                        .clipShape(UnevenRoundedRectangle(topLeadingRadius: 3, bottomLeadingRadius: 26, bottomTrailingRadius: 26, topTrailingRadius: 3)))
+                UnevenRoundedRectangle(bottomLeadingRadius: 12, bottomTrailingRadius: 12)
+                    .fill(LinearGradient(colors: [Color(white: 0.42), Color(white: 0.62)], startPoint: .top, endPoint: .bottom)).frame(width: 250, height: 13)
+            }
+            .frame(width: 1800, height: 34)
+        }
+        .compositingGroup().shadow(color: .black.opacity(0.55), radius: 40, y: 30)
+        .padding(.horizontal, 90).padding(.top, 80).padding(.bottom, 100)
+        .background(LinearGradient(colors: [Color(red: 0.27, green: 0.15, blue: 0.14), Color(red: 0.13, green: 0.08, blue: 0.09)], startPoint: .top, endPoint: .bottom))
+    }
+
+    private var screen: some View {
+        ZStack(alignment: .topLeading) {
+            LinearGradient(colors: [Color(red: 0.13, green: 0.10, blue: 0.22), Color(red: 0.32, green: 0.16, blue: 0.20), Color(red: 0.72, green: 0.38, blue: 0.24)], startPoint: .topLeading, endPoint: .bottomTrailing)
+            RadialGradient(colors: [Color(red: 1, green: 0.72, blue: 0.4).opacity(0.42), .clear], center: UnitPoint(x: 0.86, y: 0.72), startRadius: 10, endRadius: 620)
+            StudyPage(words: 400, path: 0.62, blink: 0, calm: true).scaleEffect(0.86, anchor: .topLeading).offset(x: 110, y: 112)
+            HStack(spacing: 22) {
+                Text("Notes").fontWeight(.bold); Text("File"); Text("Edit"); Text("View"); Text("Window"); Text("Help")
+                Spacer()
+                HStack(spacing: 4) { Image(nsImage: Logo.menuBar(progress: 0.42)); Text("14:30").monospacedDigit() }
+                Image(systemName: "wifi"); Image(systemName: "battery.75percent"); Text("Tue 10:24")
+            }
+            .font(.system(size: 13.5, weight: .medium)).foregroundStyle(.white).padding(.horizontal, 26).frame(width: 1512, height: 34).background(.black.opacity(0.22))
+            Shot(phase: .focus, progress: 0.42, clock: "14:30", plant: (34, 0.95))
+                .compositingGroup().shadow(color: .black.opacity(0.4), radius: 12, y: 8)
+                .frame(width: 1512 - 60, height: 982 - 96, alignment: .bottomTrailing)
+        }
+    }
+}
+
+private struct StudyPage: View {
+    var words: Double, path: Double, blink: Double, calm = false
+    static let notes = "To reach the Moon, do not aim at it.\nAim at where it will be.\n\nLeave Earth at 11 km a second.\nCoast for three days.\nArrive just as it does."
+    var body: some View {
+        let ink = Color(red: 0.17, green: 0.13, blue: 0.11)
+        VStack(spacing: 0) {
+            HStack(spacing: 10) {
+                ForEach([Color.red, .yellow, .green], id: \.self) { Circle().fill($0.opacity(0.85)).frame(width: 15) }
+                Text("Astronomy notes").font(.system(size: 26, weight: .semibold)).padding(.leading, 14); Spacer()
+                Text("exam tomorrow").font(.system(size: 21, weight: .bold)).foregroundStyle(calm ? ink.opacity(0.6) : .white).padding(.horizontal, 16).padding(.vertical, 6).background(Capsule().fill(calm ? ink.opacity(0.08) : Color(red: 0.82, green: 0.24, blue: 0.2)))
+            }.foregroundStyle(ink).padding(.horizontal, 18).frame(height: 62).background(Color(red: 0.91, green: 0.88, blue: 0.83))
+            ZStack(alignment: .topLeading) {
+                (Text(String(Self.notes.prefix(Int(words)))) + Text("|").foregroundStyle(.orange.opacity(Int(blink * 2) % 2 == 0 ? 1 : 0.15)))
+                    .font(.system(size: 34, design: .serif)).lineSpacing(10).foregroundStyle(ink).padding(.leading, 60).padding(.top, 40)
+                Canvas { ctx, _ in
+                    let blue = Color(red: 0.20, green: 0.42, blue: 0.70)
+                    let earth = CGPoint(x: 250, y: 590), moon = CGPoint(x: 1010, y: 220)
+                    let e = Path(ellipseIn: CGRect(x: earth.x - 74, y: earth.y - 74, width: 148, height: 148))
+                    ctx.fill(e, with: .color(blue.opacity(0.22))); ctx.stroke(e, with: .color(blue), lineWidth: 5)
+                    ctx.draw(Text("Earth").font(.system(size: 28, design: .serif).italic()).foregroundStyle(blue), at: earth)
+                    var orbit = Path(); orbit.addArc(center: earth, radius: 846, startAngle: .degrees(-58), endAngle: .degrees(-2), clockwise: false)
+                    ctx.stroke(orbit, with: .color(ink.opacity(0.25)), style: StrokeStyle(lineWidth: 3, dash: [10, 12]))
+                    var go = Path(); go.move(to: CGPoint(x: earth.x + 60, y: earth.y + 60)); go.addCurve(to: CGPoint(x: moon.x - 8, y: moon.y + 50), control1: CGPoint(x: 520, y: 740), control2: CGPoint(x: 1000, y: 610))
+                    let done = go.trimmedPath(from: 0, to: max(0.001, min(1, path)))
+                    ctx.stroke(done, with: .color(Color(red: 0.85, green: 0.36, blue: 0.16)), style: StrokeStyle(lineWidth: 7, lineCap: .round))
+                    if path > 0.01, let tip = done.currentPoint { ctx.fill(Path(ellipseIn: CGRect(x: tip.x - 11, y: tip.y - 11, width: 22, height: 22)), with: .color(Color(red: 0.85, green: 0.36, blue: 0.16))) }
+                    let m = 0.0
+                    let mp = Path(ellipseIn: CGRect(x: moon.x - 46, y: moon.y - 46, width: 92, height: 92))
+                    ctx.fill(mp, with: .color(ink.opacity(0.14 * m))); ctx.stroke(mp, with: .color(ink.opacity(0.25 + 0.65 * m)), lineWidth: 4)
+                    ctx.draw(Text("Moon").font(.system(size: 26, design: .serif).italic()).foregroundStyle(ink.opacity(0.4 + 0.5 * m)), at: moon)
+                }.frame(width: 1180, height: 748)
+            }.frame(width: 1180, height: 748, alignment: .topLeading)
+        }
+        .frame(width: 1180, height: 810, alignment: .top).background(Color(red: 0.975, green: 0.955, blue: 0.915))
+        .clipShape(RoundedRectangle(cornerRadius: 18)).compositingGroup().shadow(color: .black.opacity(0.5), radius: 36, y: 22)
     }
 }

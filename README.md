@@ -16,7 +16,11 @@ https://github.com/user-attachments/assets/46d76969-c805-48f1-a878-a3674842d472
 
 ## Focus
 
-Turn the glass and the sand begins to fall. It floats above your work, so you see time pass without checking a clock. Name your one thing, press one button, and begin.
+Turn the glass and the sand begins to fall. It floats above your work, so you see time pass without checking a clock.
+
+<p align="center"><img src="docs/macbook.jpg" width="860" alt="A MacBook with notes open and the small brass hourglass standing in the corner of the screen, 14:30 left"></p>
+
+Name your one thing, press one button, and begin.
 
 <p align="center"><img src="docs/hero.jpg" width="860" alt="The brass hourglass and bonsai beside the Pomo window: 14:30 left, how to reach the Moon"></p>
 
@@ -59,9 +63,7 @@ $ ./pomo +5                # still in it? five more minutes
 $ ./pomo status
 ```
 
-## Made by hand
-
-The hourglass, the sand and the tree are drawn in Swift. The gong and the bowl are synthesized in Python. There are no packages to install and no Xcode project.
+## Make it yours
 
 Choose your own wood, metal, stone and sand. Add ragas, rain or talks, silence notifications while you work, or change the length of everything. It's all in the [**guide**](docs/GUIDE.md).
 
