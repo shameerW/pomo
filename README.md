@@ -42,6 +42,12 @@ Each finished block feeds a small bonsai beside the glass. After sixty, it bloss
 
 <p align="center"><img src="docs/plant-stages.png" width="860" alt="The bonsai from sprout to blossom"></p>
 
+## Why twenty-five minutes
+
+In the late 1980s a student named Francesco Cirillo couldn't focus, so he wound up a kitchen timer shaped like a tomato. *Pomodoro* is Italian for tomato. The [technique](https://en.wikipedia.org/wiki/Pomodoro_Technique) is still that simple: twenty-five minutes on one thing, five minutes of rest, then again. It is short enough to begin, and the rest is already promised.
+
+The psychologist Mihaly Csikszentmihalyi named what can happen next: [flow](https://en.wikipedia.org/wiki/Flow_(psychology)), when you are so absorbed that time slips away. It needs a clear goal and room to concentrate. So Pomo asks for your one thing and watches the clock for you. And if the sand runs out while you are in flow, five more minutes are one click away.
+
 <br>
 
 ## Install
