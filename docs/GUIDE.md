@@ -101,20 +101,11 @@ $ pomo size 140             # resize the hourglass (70–180%)
 
 ## How the timer works
 
-```mermaid
-stateDiagram-v2
-    direction LR
-    [*] --> Focus
-    Focus --> ShortBreak: gong · bonsai grows
-    ShortBreak --> Focus: singing bowl
-    Focus --> LongBreak: every 4th block
-    LongBreak --> Focus: singing bowl
-    note right of ShortBreak
-        motivational talk plays
-        a cup of tea steams beside the glass
-        +5 just after the gong steps back into focus
-    end note
-```
+1. **Focus, 25 minutes.** The sand falls. A gong ends the block and the bonsai grows.
+2. **Rest, 5 minutes.** A cup of tea steams beside the glass and a talk plays. A singing bowl calls you back.
+3. **Again.** Every 4th rest is a long one, 15 minutes.
+
+Not finished when the gong sounds? **+5** just after it takes you back into the block.
 
 ## Customise
 
